@@ -323,6 +323,7 @@ package.preload["ffi"]             = function() return {
 -- test would silently run against yesterday's engine.
 map_kpk("ka_utils",       "kong.plugins.karna.ka_utils")
 map_kpk("ka_body_parser", "kong.plugins.karna.ka_body_parser")
+map_kpk("ka_dup_headers", "kong.plugins.karna.ka_dup_headers")
 map_kpk("ka_compile",     "kong.plugins.karna.ka_compile")
 if engine_override and engine_override ~= "" then
     package.preload["kong.plugins.karna.ka_engine"] = function() return dofile(engine_override) end

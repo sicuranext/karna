@@ -1,6 +1,6 @@
 local plugin = {
   PRIORITY = 8300,
-  VERSION = "1.8.2",
+  VERSION = "1.9.0",
 }
 
 local ngx                 = ngx
@@ -41,6 +41,7 @@ local crs_rules, crs_rcontrol_rules, crs_dfiles
 -- deletes a superseded generation by walking this list.
 local CONF_CACHE_PREFIXES = {
   "plugin_dyn_rules", "local_request_rules", "overrides", "arg_limits", "body_limits", "redact",
+  "dup_headers",
 }
 
 -- conf_cache keeps ONE generation per plugin instance (conf_identity_new), so the
@@ -618,7 +619,7 @@ end
 -- normalized path. Returns the matching entry or nil. No overrides configured =
 -- one table length check per request, nothing else. An entry this node cannot
 -- compile is logged and dropped, so its path keeps the service limit.
-local resolve_path_limit_override = function(plugin_conf, field, cache_prefix)
+local resolve_path_limit_override = function(plugin_conf, field, cache_prefix, kind)
   local entries = plugin_conf[field]
   if type(entries) ~= "table" or #entries == 0 then return nil end
 
@@ -626,7 +627,7 @@ local resolve_path_limit_override = function(plugin_conf, field, cache_prefix)
   local compiled = key and conf_cache:get(key)
   if not compiled then
     local errs
-    compiled, errs = ka_arg_limits.compile(entries)
+    compiled, errs = ka_arg_limits.compile(entries, nil, kind)
     for _, e in ipairs(errs) do
       kong.log.err("[karna] " .. field .. ": " .. e)
     end
@@ -642,6 +643,13 @@ end
 
 local resolve_body_limit_override = function(plugin_conf)
   return resolve_path_limit_override(plugin_conf, "request_body_limit_overrides", "body_limits")
+end
+
+-- Passed to the header gate as a function: it is resolved only when the
+-- request carries a repeated header.
+local resolve_dup_header_override = function(plugin_conf)
+  return resolve_path_limit_override(plugin_conf, "request_headers_duplicate_allowed_overrides",
+                                     "dup_headers", "headers")
 end
 
 -- Compiled audit-log redaction spec, cached per (plugin instance,
@@ -1407,8 +1415,8 @@ function plugin:access(plugin_conf)
   -- are initialised at the top of this function.
   --
   -- Order, and why:
-  --   1. the four header-level gates (method, path, denied headers,
-  --      content-type charset) — hard limits, nothing can switch them off;
+  --   1. the header-level gates (method, path, content-type charset) — hard
+  --      limits, nothing can switch them off;
   --   2. the per-request rule-control store and the TX bag;
   --   3. the PRE-BODY controls pass: control-only access rules whose
   --      conditions never read the body (ka_compile.is_prebody_control), from
@@ -1416,6 +1424,9 @@ function plugin:access(plugin_conf)
   --      rules_request. This is ModSecurity phase 1: a
   --      `ctl:requestBodyAccess=Off` keyed on the path or a header is applied
   --      here, BEFORE the body is read;
+  --   3b. the header gate (denied headers, repeated header names): after the
+  --      pre-body pass so an `allow_duplicate_header` control can admit a
+  --      repeated header; that control is the only one it reads;
   --   4. the three body gates (content-type enforce, body parser, argument
   --      count). Under body_access_off from step 3 they see no body: the body
   --      is never parsed, nothing is counted, nothing is blocked — and the
@@ -1423,17 +1434,15 @@ function plugin:access(plugin_conf)
   --      rule could run is not allocated at all;
   --   5. everything else as before: post-body controls, detection rules,
   --      global, local, CRS.
-  -- Only body_access_off reaches a gate, and only the body gates: engine_off,
-  -- detection_only and engine_on set in step 3 change nothing for any gate.
+  -- Only two controls reach a gate: body_access_off (the body gates) and
+  -- allow_duplicate_header (the header gate). engine_off, detection_only and
+  -- engine_on set in step 3 change nothing for any gate.
 
   -- check if method is allowed
   engine:method_allowed(plugin_conf)
 
   -- check path violations
   engine:uri_path_check_violation(plugin_conf)
-
-  -- check request headers allowed
-  engine:check_request_headers_allowed(plugin_conf)
 
   -- check if content-type charset is allowed
   engine:check_request_content_type_charset(plugin_conf)
@@ -1473,10 +1482,14 @@ function plugin:access(plugin_conf)
   --   _has_removed_tags              = bool                   → gate for the per-rule tag walk (perf)
   --   _has_tag_targets               = bool                   → gate for the per-rule tag-target walk (perf)
   --
-  -- The header-level gates above ran before this store existed. The body gates
-  -- below run after the pre-body controls pass and honour exactly one entry of
-  -- it, body_access_off; every other control is invisible to every gate. To
-  -- loosen a gate, use the schema knobs.
+  --   duplicate_headers_allowed      = { [name] = rule_id }   → allow_duplicate_header; created on first
+  --                                                             use. Read only by the header gate
+  --
+  -- The method / path / charset gates above ran before this store existed. The
+  -- header gate and the body gates run after the pre-body controls pass: the
+  -- header gate honours duplicate_headers_allowed, the body gates
+  -- body_access_off; every other control is invisible to every gate. To loosen
+  -- a gate otherwise, use the schema knobs.
   kong.ctx.plugin.rule_controls = new_rule_controls()
 
   -- get the CRS rule pack (loaded from disk at init_worker)
@@ -1526,6 +1539,11 @@ function plugin:access(plugin_conf)
   if plugin_conf.local_rules_enabled and #local_request_rules_cache.access_prebody > 0 then
     apply_pass_rule_controls(plugin_conf, local_request_rules_cache.access_prebody, "access")
   end
+
+  -- Header gate (request_headers_denied + repeated header names). It runs here,
+  -- after the pre-body pass, so a pre-body control rule can admit a repeated
+  -- header (allow_duplicate_header); no other rule control reaches it.
+  engine:check_request_headers_allowed(plugin_conf, resolve_dup_header_override)
 
   -- block body-bearing requests whose content-type Karna cannot parse into
   -- ARGS (no content-type / text/plain / octet-stream / …) — closes the
@@ -1913,6 +1931,7 @@ plugin._internals = {
   get_redact_spec_cached   = get_redact_spec_cached,
   resolve_arg_limit_override = resolve_arg_limit_override,
   resolve_body_limit_override = resolve_body_limit_override,
+  resolve_dup_header_override = resolve_dup_header_override,
 }
 
 return plugin

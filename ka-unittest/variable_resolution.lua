@@ -40,6 +40,7 @@ package.preload["ffi"] = function()
     }
 end
 map_kpk("ka_re2", "kong.plugins.karna.ka_re2")
+map_kpk("ka_dup_headers", "kong.plugins.karna.ka_dup_headers")
 
 -- ---------------------------------------------------------------------------
 -- ngx / kong stubs. The resolvers are phase-guarded, so the phase is part of

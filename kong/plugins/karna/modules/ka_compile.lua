@@ -91,6 +91,7 @@ end
 -- audit log enrichment, …) must skip these — `_compiled` is a Lua
 -- function and `cjson.encode` rejects functions outright.
 local ka_re2 = require "kong.plugins.karna.ka_re2"
+local ka_dup_headers = require "kong.plugins.karna.ka_dup_headers"
 
 local _RULE_INTERNAL_FIELDS = {
     _compiled        = true,
@@ -837,6 +838,37 @@ local function warn_unknown_variables(rule)
     end
 end
 
+-- `allow_duplicate_header` acts only from the pre-body controls pass, which
+-- runs before the header gate. On any other rule (one that reads the body,
+-- carries a real action, or is not an access rule) the gate has already run
+-- when the control applies, so it does nothing: say so at load. Same for a
+-- name the gate never admits twice.
+
+local function warn_allow_duplicate_header(rule)
+    if type(rule.rule_control) ~= "table" then return end
+    local warn = kong and kong.log and kong.log.warn
+    if not warn then return end
+    for _, control in pairs(rule.rule_control) do
+        local adh = type(control) == "table" and control.allow_duplicate_header
+        if adh ~= nil and adh ~= false then
+            local name = type(adh) == "table" and adh.name
+            if type(name) ~= "string" or name == "" then
+                warn("karna: rule ", tostring(rule.id), " has allow_duplicate_header",
+                     " without a name; it does nothing.")
+            elseif ka_dup_headers.NEVER[string.lower(name)] then
+                warn("karna: rule ", tostring(rule.id), " allows a repeated '",
+                     string.lower(name), "' header; that header is never admitted",
+                     " twice (request smuggling), the control is ignored.")
+            elseif not _M.is_prebody_control(rule) then
+                warn("karna: rule ", tostring(rule.id), " uses allow_duplicate_header",
+                     " but is not a pre-body control rule (access phase, only",
+                     " rule_control, conditions on body-free variables). The",
+                     " header gate runs before it, so the control does nothing.")
+            end
+        end
+    end
+end
+
 function _M.compile_rules(rules, plugin_conf)
     local compiled = 0
     local total = 0
@@ -855,6 +887,7 @@ function _M.compile_rules(rules, plugin_conf)
             end
             warn_unknown_variables(rule)
             compile_rule_conditions(rule)
+            warn_allow_duplicate_header(rule)
             local closure = _M.compile_rule(rule, plugin_conf)
             if closure then
                 rule._compiled = closure

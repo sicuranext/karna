@@ -123,6 +123,8 @@ jobs:
         run: lua ka-unittest/duplicate_key_collisions.lua
       - name: Multipart file_head (first bytes of every upload, out of ARGS, anchored file-content filters)
         run: lua ka-unittest/multipart_file_head.lua
+      - name: Repeated request headers admitted by schema lists / overrides / allow_duplicate_header (header gate)
+        run: lua ka-unittest/duplicate_header_allow.lua
       - name: Redis counter keeps its TTL (atomic INCR+EXPIRE, stuck-key repair)
         run: lua ka-unittest/redis_counter_ttl.lua
       - name: Rate-limit temporary ban (integrated enforcement, service scope)

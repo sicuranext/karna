@@ -1,5 +1,6 @@
 local typedefs = require "kong.db.schema.typedefs"
 local ka_arg_limits = require "kong.plugins.karna.ka_arg_limits"
+local ka_dup_headers = require "kong.plugins.karna.ka_dup_headers"
 
 local plugin_name = ({...})[1]:match("^kong%.plugins%.([^%.]+)")
 
@@ -109,6 +110,37 @@ local schema = {
 
           { request_methods_allowed = { type = "array", elements = { type = "string" }, default = { "GET","HEAD","PUT","POST","DELETE","OPTIONS","PATCH","PROPFIND" } } },
           { request_headers_denied = { type = "array", elements = { type = "string" }, default = { "content-encoding", "proxy", "lock-token", "content-range", "if" } } },
+
+          -- request_headers_duplicate_allowed
+          -- Header names (any case) that may appear more than once without
+          -- tripping the always-on header gate ("Request header name
+          -- duplicated"). Empty = every repeated header is blocked, as before.
+          -- content-length, transfer-encoding and host are refused here
+          -- (request smuggling / routing confusion). content-type and
+          -- authorization are admitted only when every copy is byte-identical:
+          -- Karna reads the first value and a backend may read another one, so
+          -- two different values would let the two disagree on how to parse the
+          -- body or who the caller is. A repeated header that is let through is
+          -- recorded in the audit log (action "allowed"), never blocked.
+          { request_headers_duplicate_allowed = {
+              type = "array", default = {},
+              elements = { type = "string", custom_validator = ka_dup_headers.validate_header_name },
+          } },
+
+          -- request_headers_duplicate_allowed_overrides
+          -- The same, scoped to a path (and optionally methods): same shape and
+          -- matching rules as limit_arg_num_overrides (first match wins,
+          -- path_rx unanchored), with a `headers` list instead of `limit`.
+          { request_headers_duplicate_allowed_overrides = {
+              type = "array", default = {}, len_max = ka_arg_limits.MAX_OVERRIDES,
+              elements = { type = "record", fields = {
+                { path_rx = { type = "string", required = true,
+                    custom_validator = ka_arg_limits.validate_path_rx } },
+                { methods = { type = "array", elements = { type = "string" } } },
+                { headers = { type = "array", required = true, len_min = 1,
+                    elements = { type = "string", custom_validator = ka_dup_headers.validate_header_name } } },
+              } },
+          } },
           { total_arg_value_length = { type = "number", default = 64000 } },
 
           -- restricted_extensions

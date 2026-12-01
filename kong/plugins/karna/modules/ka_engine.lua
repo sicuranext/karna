@@ -400,6 +400,7 @@ local libinjection                      = require "kong.plugins.karna.libinjecti
 
 local ka_rules_crs_fix                  = require "kong.plugins.karna.ka_rules_crs_fix"
 local ka_compile                        = require "kong.plugins.karna.ka_compile"
+local ka_dup_headers                    = require "kong.plugins.karna.ka_dup_headers"
 local ka_ac                             = require "kong.plugins.karna.ka_ac"
 
 -- module-level debug flag for hot-path gating (set in loop_rules from plugin_conf.private_debug)
@@ -1684,6 +1685,18 @@ _M.__apply_rule_controls_inline = function(controls, rule_id)
 
         if control.engine_off then
             rc.engine_off = true
+        end
+
+        -- allow_duplicate_header {name} — let this request carry header <name>
+        -- more than once past the always-on header gate. Only effective from
+        -- the pre-body controls pass, which runs before that gate; applied
+        -- later it changes nothing (the gate already ran). The gate still
+        -- refuses content-length / transfer-encoding / host and requires
+        -- identical copies of content-type / authorization (ka_dup_headers).
+        local adh = control.allow_duplicate_header
+        if type(adh) == "table" and type(adh.name) == "string" and adh.name ~= "" then
+            rc.duplicate_headers_allowed = rc.duplicate_headers_allowed or {}
+            rc.duplicate_headers_allowed[string.lower(adh.name)] = rule_id ~= nil and tostring(rule_id) or "unknown"
         end
     end
 
@@ -7123,17 +7136,35 @@ _M.uri_path_check_violation = function(self, plugin_conf)
     end
 end
 
-_M.check_request_headers_allowed = function(self, plugin_conf)
+-- Always-on header gate: `request_headers_denied` names, then repeated header
+-- names. Runs AFTER the pre-body controls pass (handler.lua:access), because a
+-- pre-body control rule can admit a repeated header (`allow_duplicate_header`);
+-- that is the only rule control this gate reads.
+--
+-- `resolve_dup_override` is a function returning the matching
+-- `request_headers_duplicate_allowed_overrides` entry (or nil). It is called
+-- only when the request does carry a repeated header, so a request without one
+-- pays nothing for the allow-lists.
+--
+-- A repeated header admitted by a source (see ka_dup_headers.allowed_by) is
+-- recorded as a non-blocking entry (`allowed = true`, audit action "allowed")
+-- naming the header and the source. The first repeated header no source admits
+-- is blocked as before.
+_M.check_request_headers_allowed = function(self, plugin_conf, resolve_dup_override)
     local matched = false
-    local duplicated = false
     local request_headers_lowercase_name = {}
+    local duplicates
 
     local request_headers = request_get_headers()
     for k,v in pairs(request_headers) do
-        if type(v) == "string" then
-            request_headers_lowercase_name[k:lower()] = v
-        else
-            duplicated = k:lower()
+        local lk = k:lower()
+        -- a repeated name is present too: before, only single-valued names
+        -- were recorded, so a denied header sent twice skipped the deny list
+        -- and fell to the duplicate check alone
+        request_headers_lowercase_name[lk] = true
+        if type(v) ~= "string" then
+            duplicates = duplicates or {}
+            duplicates[#duplicates + 1] = { lk, v }
         end
     end
 
@@ -7174,6 +7205,46 @@ _M.check_request_headers_allowed = function(self, plugin_conf)
             local body, headers = utils:build_block_response(plugin_conf, nil, nil,
                 "Request headers not allowed", { ["x-karna-rule-id"] = "check_request_headers_allowed" })
             return kong.response.exit(403, body, headers)
+        end
+    end
+
+    if not duplicates then
+        return
+    end
+
+    local duplicated = false
+    local conf_list = plugin_conf.request_headers_duplicate_allowed
+    local rc = kong.ctx.plugin.rule_controls
+    local rule_allow = rc and rc.duplicate_headers_allowed
+    local override, override_resolved = nil, false
+
+    for _, d in ipairs(duplicates) do
+        local name, values = d[1], d[2]
+        if not override_resolved and resolve_dup_override then
+            override_resolved = true
+            override = resolve_dup_override(plugin_conf)
+        end
+        local source = ka_dup_headers.allowed_by(name, values, conf_list, override, rule_allow)
+        if source then
+            table_insert(kong.ctx.plugin.ka_matched_rules, {
+                allowed = true,
+                rule = {
+                    id = "check_request_headers_allowed",
+                    log = true,
+                    logdata = "Request header name: " .. name .. ", allowed by " .. source,
+                    message = "Request header name duplicated, allowed by " .. source,
+                    phase = "access",
+                    tags = { "karna", "access", "karna/duplicate-header-allowed" },
+                },
+                part = {
+                    {
+                        matched_on = "request.header.name:" .. name,
+                        matched_value = name
+                    }
+                }
+            })
+        elseif not duplicated then
+            duplicated = name
         end
     end
 
