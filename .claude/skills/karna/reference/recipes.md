@@ -318,9 +318,24 @@ Lines, one file per worker per minute named
 record per line. To watch live, tail the newest file, e.g.
 `tail -F "$(ls -t karna_auditlog_*.jsonl | head -1)"`. v2 format = one JSON
 entry per request with all matches in a `matches` array. `action` values to look
-for: `"blocked"`, `"sanitized"`, `"rate_limited"`, `"log"`.
+for: `"block"`, `"detect"`, `"sanitized"`, `"rate_limited"`, `"banned"`, `"log"`,
+`"allowed"` (a repeated header the header gate let through).
 
 ## Debugging "why was this blocked with everything off?"
 The always-on gates (allowed methods, path char limits, denied headers,
 content-type/charset, arg count) run regardless of `engine_blocking_mode` and the
 CRS toggles. Check those config values first. See `configuration.md`.
+A 403 with rule id `check_request_headers_allowed` and message `Request header
+name duplicated` is a client repeating a header: allow that name with
+`request_headers_duplicate_allowed` (whole service) or
+`request_headers_duplicate_allowed_overrides` (one path), or with a pre-body rule:
+
+```json
+{"id": "1001", "phase": "access", "message": "webhook repeats x-vendor-retry",
+ "conditions": [
+   {"variables": ["request.method"], "op": "eq", "value": "POST"},
+   {"variables": ["request.path"], "op": "rx", "value": "^/webhooks/(status|gather)$"}],
+ "rule_control": [{"allow_duplicate_header": {"name": "x-vendor-retry"}}]}
+```
+Content-Length / Transfer-Encoding / Host can never be allowed; Content-Type /
+Authorization only with identical copies. Needs Karna >= 1.9.0.

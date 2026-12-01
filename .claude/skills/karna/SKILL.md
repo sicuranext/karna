@@ -59,7 +59,10 @@ cover — not for normal rule authoring.
 5. **Validate config changes don't fight the always-on gates.** Allowed methods,
    path-character limits, denied headers, content-type/charset, and arg count run
    *before* the rule loop and fire regardless of blocking mode and CRS toggles. If
-   a request is blocked "with everything off", these are usually why.
+   a request is blocked "with everything off", these are usually why. A repeated
+   request header is blocked by the header gate too ("Request header name
+   duplicated"): allow it with `request_headers_duplicate_allowed` (or its
+   `_overrides`), or with an `allow_duplicate_header` pre-body rule control.
 
 6. **Keep everything generic and public.** This repo is public and source-available
    under the Elastic License 2.0. Never add internal hostnames, customer names, or

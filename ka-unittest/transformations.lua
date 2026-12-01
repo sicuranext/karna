@@ -204,6 +204,7 @@ package.preload["kong.plugins.karna.ka_mcp"]           = function() return {
     _validate_jsonrpc = function() return true end,
 } end
 package.preload["kong.plugins.karna.ka_mcp_sse"]       = function() return {} end
+package.preload["kong.plugins.karna.ka_dup_headers"]   = function() return dofile("./kong/plugins/karna/modules/ka_dup_headers.lua") end
 package.preload["kong.plugins.karna.ka_multipart"]     = function() return { parse = function() return nil end } end
 -- Engine helpers added by the RE2 / Aho-Corasick work. The transformation
 -- functions never touch them, so stub them; available()=false makes the

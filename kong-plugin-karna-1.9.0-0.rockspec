@@ -1,13 +1,13 @@
 package = "kong-plugin-karna"
 
-version = "1.8.2-0"
+version = "1.9.0-0"
 
 local pluginName = package:match("^kong%-plugin%-(.+)$")
 
 supported_platforms = {"linux"}
 source = {
   url = "git+https://github.com/sicuranext/karna.git",
-  tag = "v1.8.2"
+  tag = "v1.9.0"
 }
 
 description = {
@@ -44,6 +44,7 @@ build = {
     ["kong.plugins."..pluginName..".ka_tls"]          = "kong/plugins/"..pluginName.."/modules/ka_tls.lua",
     ["kong.plugins."..pluginName..".ka_redact"]       = "kong/plugins/"..pluginName.."/modules/ka_redact.lua",
     ["kong.plugins."..pluginName..".ka_arg_limits"]   = "kong/plugins/"..pluginName.."/modules/ka_arg_limits.lua",
+    ["kong.plugins."..pluginName..".ka_dup_headers"]  = "kong/plugins/"..pluginName.."/modules/ka_dup_headers.lua",
 
     ["kong.plugins."..pluginName..".libinjection"]    = "kong/plugins/"..pluginName.."/modules/libinjection.lua",
     ["kong.plugins."..pluginName..".slaxml"]          = "kong/plugins/"..pluginName.."/modules/slaxml.lua",

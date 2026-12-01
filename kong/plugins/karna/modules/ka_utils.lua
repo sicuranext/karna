@@ -895,7 +895,9 @@ _M.get_auditlog_v2 = function(self, matched_rules, plugin_conf)
             end
 
             -- determine action label
-            -- precedence: sanitized > rate_limited > block > detect > log
+            -- precedence: allowed > sanitized > rate_limited > block > detect > log
+            -- - allowed: the header gate let a repeated header through
+            --   (request_headers_duplicate_allowed / allow_duplicate_header)
             -- - sanitized: rule had fix_matched_parts and the engine
             --   stripped dangerous chars before forwarding upstream
             --   (Karna's FP-mitigation primitive — request still goes
@@ -921,7 +923,12 @@ _M.get_auditlog_v2 = function(self, matched_rules, plugin_conf)
                                     and kong.ctx.plugin.rule_controls
                                     and kong.ctx.plugin.rule_controls.detection_only) == true
             local action_label = "log"
-            if matched.sanitized then
+            if matched.allowed then
+                -- a repeated request header admitted by
+                -- request_headers_duplicate_allowed[_overrides] or by an
+                -- allow_duplicate_header rule control: recorded, never blocked
+                action_label = "allowed"
+            elseif matched.sanitized then
                 action_label = "sanitized"
             elseif matched.rate_limit_ban_active then
                 action_label = "banned"

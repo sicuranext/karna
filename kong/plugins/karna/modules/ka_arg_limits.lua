@@ -32,6 +32,7 @@ local ipairs       = ipairs
 local pcall        = pcall
 local tostring     = tostring
 local string_upper = string.upper
+local string_lower = string.lower
 
 local _M = {}
 
@@ -93,8 +94,13 @@ end
 -- skipped (an entry the schema let through but this node cannot compile,
 -- e.g. validated on a node without RE2). A skipped entry falls back to the
 -- service limit for its path, never to "no limit".
-_M.compile = function(entries, compiler)
+--
+-- `kind` = "headers" compiles `request_headers_duplicate_allowed_overrides`
+-- entries instead: same path_rx / methods, but each entry carries a non-empty
+-- `headers` array (turned into a lowercase set) instead of `limit`.
+_M.compile = function(entries, compiler, kind)
     compiler = compiler or default_compiler
+    local want_headers = kind == "headers"
     local out, errs = {}, {}
     if type(entries) ~= "table" then
         return out, errs
@@ -107,8 +113,20 @@ _M.compile = function(entries, compiler)
         end
         local limit = type(e) == "table" and e.limit
         local path_rx = type(e) == "table" and e.path_rx
-        if type(path_rx) ~= "string" or path_rx == ""
-           or type(limit) ~= "number" or limit <= 0 then
+        local headers
+        if want_headers and type(e) == "table" and type(e.headers) == "table" then
+            for _, h in ipairs(e.headers) do
+                if type(h) == "string" and h ~= "" then
+                    headers = headers or {}
+                    headers[string_lower(h)] = true
+                end
+            end
+        end
+        if type(path_rx) ~= "string" or path_rx == "" then
+            errs[#errs + 1] = "entry #" .. i .. " ignored: needs path_rx"
+        elseif want_headers and not headers then
+            errs[#errs + 1] = "entry #" .. i .. " ignored: needs a non-empty headers list"
+        elseif not want_headers and (type(limit) ~= "number" or limit <= 0) then
             errs[#errs + 1] = "entry #" .. i .. " ignored: needs path_rx and limit > 0"
         else
             local match, err = compiler(path_rx)
@@ -127,7 +145,8 @@ _M.compile = function(entries, compiler)
                 end
                 out[#out + 1] = {
                     path_rx = path_rx,
-                    limit   = limit,
+                    limit   = (not want_headers) and limit or nil,
+                    headers = headers,
                     methods = methods,
                     match   = match,
                 }

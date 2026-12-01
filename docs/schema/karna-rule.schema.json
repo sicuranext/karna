@@ -751,7 +751,7 @@
       "type": "object",
       "minProperties": 1,
       "additionalProperties": false,
-      "description": "One rule control. Write one control per array element. The per-request family applies to every rule evaluated AFTER the carrying rule, for this request only; nothing persists. Controls on a rule that also has a terminal action are applied BEFORE that action is dispatched (ModSecurity order). None of them can switch off the always-on validation gates (method, path, headers, content type, body parser, arg count) - those are schema knobs.",
+      "description": "One rule control. Write one control per array element. The per-request family applies to every rule evaluated AFTER the carrying rule, for this request only; nothing persists. Controls on a rule that also has a terminal action are applied BEFORE that action is dispatched (ModSecurity order). None of them can switch off the always-on validation gates (method, path, headers, content type, body parser, arg count) - those are schema knobs. Two exceptions, both only from a pre-body control rule: `body_access_off` takes the body out of the body gates, `allow_duplicate_header` lets one repeated header past the header gate.",
       "properties": {
         "remove_rule": {
           "type": "object",
@@ -837,6 +837,20 @@
         "body_access_off": {
           "type": "boolean",
           "description": "ctl:requestBodyAccess=Off. The request body stops being inspected: `request.body`, the parsed body namespaces and the body half of `request.arg.value` all resolve empty. Query args, path, headers and cookies are unaffected."
+        },
+        "allow_duplicate_header": {
+          "type": "object",
+          "description": "Let this request carry the named header more than once past the header gate. Effective only on a pre-body control rule (access phase, only rule_control, body-free conditions). content-length / transfer-encoding / host are never admitted; content-type / authorization only with byte-identical copies. Audit action `allowed`. Karna >= 1.9.0.",
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+            }
+          }
         },
         "audit_request_body": {
           "type": "boolean",

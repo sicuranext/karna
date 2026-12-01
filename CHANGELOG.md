@@ -7,6 +7,52 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-11-23
+
+### Added
+
+- **Repeated request headers can be allowed.** The header gate blocks a
+  request that carries the same header name twice, and until now nothing
+  could change that, which broke clients that legitimately repeat a header
+  (a webhook sender repeating a vendor header, an HTTP client that sets
+  Content-Type twice). Three ways to let one through:
+  `request_headers_duplicate_allowed` (header names, whole service),
+  `request_headers_duplicate_allowed_overrides` (`{path_rx, methods, headers}`,
+  matched like `limit_arg_num_overrides`), and the rule control
+  `allow_duplicate_header` (`{"name": "..."}`) on a pre-body control rule
+  keyed on method, path, headers or client address. An admitted header is
+  recorded in the audit log as a match with `action: "allowed"` and a message
+  naming the source (`allowed by request_headers_duplicate_allowed`, `... overrides
+  <path_rx>`, `... rule <id>`); v1 carries the same message and the tag
+  `karna/duplicate-header-allowed`. Any other repeated header in the same
+  request still blocks, and the default is unchanged. `content-length`,
+  `transfer-encoding` and `host` can never be allowed (the Admin API refuses
+  them, a rule control naming them is ignored). `content-type` and
+  `authorization` are allowed only when every copy is byte-identical: Karna
+  reads the first value and a backend may read another, so two different
+  Content-Types would let Karna and the backend parse the body differently.
+  Test: `ka-unittest/duplicate_header_allow.lua`.
+
+### Changed
+
+- **The header gate runs after the pre-body controls pass.** The denied-header
+  and repeated-header checks used to run before any rule; they now run right
+  after the pre-body controls pass, so an `allow_duplicate_header` control can
+  reach them. It is the only control they read: `engine_off`,
+  `detection_only` and `engine_on` still change nothing for any gate. The
+  method, path and charset gates keep their place.
+- A rule that carries `allow_duplicate_header` but is not a pre-body control
+  rule (it reads the body, has an action, or is not an access rule) is warned
+  about at load: the gate runs before it, so the control would do nothing.
+
+### Fixed
+
+- **A denied header sent twice skipped the deny list.** The header gate only
+  recorded single-valued names before checking `request_headers_denied`, so a
+  denied header repeated was caught only as a duplicate. It is now checked
+  against the deny list first, which also keeps it blocked when its name is
+  in the new duplicate allow-list.
+
 ## [1.8.2] - 2026-11-23
 
 ### Added
@@ -1966,7 +2012,8 @@ Core Rule Set. It needs no other plugin to work.
   inspected by default (set it to `true` to bypass trusted internal ranges).
 - The PL1 OWASP CRS regression suite passes at 100%.
 
-[Unreleased]: https://github.com/sicuranext/karna/compare/v1.8.2...HEAD
+[Unreleased]: https://github.com/sicuranext/karna/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/sicuranext/karna/compare/v1.8.2...v1.9.0
 [1.8.2]: https://github.com/sicuranext/karna/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/sicuranext/karna/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/sicuranext/karna/compare/v1.7.4...v1.8.0

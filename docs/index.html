@@ -186,7 +186,7 @@ gcc -shared -fPIC -O2 -o /usr/local/lib/libka_ac.so src/libka_ac/ka_ac.c &amp;&a
     <section id="detection-first">
       <h2>Run detection-only first</h2>
       <p>Always start with <code>engine_blocking_mode: false</code>. In this mode Karna evaluates every rule and writes the matches to the audit log, but never blocks. Watch the log against real traffic, tune away false positives with rule overrides and exceptions (see <a class="link" href="rules.html#overrides">Writing rules</a>), then flip <code>engine_blocking_mode</code> to <code>true</code> once you trust the result.</p>
-      <div class="note"><span class="lbl">Note</span>A handful of request-validation gates (allowed methods, path character limits, denied headers, content-type/charset) always run regardless of blocking mode and the CRS toggles. They are hard limits — to loosen them, raise the relevant schema values. See <a class="link" href="configuration.html#gates">Always-on validation gates</a>.</div>
+      <div class="note"><span class="lbl">Note</span>A handful of request-validation gates (allowed methods, path character limits, denied headers, content-type/charset) always run regardless of blocking mode and the CRS toggles. They are hard limits — to loosen them, raise the relevant schema values (a client that repeats a header: <code>request_headers_duplicate_allowed</code>). See <a class="link" href="configuration.html#gates">Always-on validation gates</a>.</div>
     </section>
   </main>
 </div>
