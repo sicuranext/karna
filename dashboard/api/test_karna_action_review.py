@@ -11,10 +11,12 @@ from unittest.mock import AsyncMock, patch
 from fastapi import HTTPException
 
 import app
+from karna_console_core import karna_config as core_karna_config
+from karna_console_core import review as core_review
 
 
 def config_review(changes):
-    return app._proposal_review({"type": "update_config", "plugin_id": "p", "changes": changes})
+    return core_review.proposal_review({"type": "update_config", "plugin_id": "p", "changes": changes})
 
 
 class SettingsReviewTests(unittest.TestCase):
@@ -39,9 +41,9 @@ class SettingsReviewTests(unittest.TestCase):
                 self.assertEqual(config_review(changes)["risks"], [])
 
     def test_every_service_field_is_classified(self):
-        classified = (set(app._WEAKER_WHEN_FALSE) | set(app._WEAKER_WHEN_TRUE) | set(app._RISKY_ANY_CHANGE)
-                      | set(app._RESPONSE_PAGE_FIELDS) | app._NEUTRAL_FIELDS | {"redis_password"})
-        unclassified = app._SERVICE_FIELDS - classified
+        classified = (set(core_review.WEAKER_WHEN_FALSE) | set(core_review.WEAKER_WHEN_TRUE) | set(core_review.RISKY_ANY_CHANGE)
+                      | set(core_review.RESPONSE_PAGE_FIELDS) | core_review.NEUTRAL_FIELDS | {"redis_password"})
+        unclassified = core_karna_config.SERVICE_FIELDS - classified
         # Not an error (they get the generic risk), but a new field should be
         # given its own line or declared neutral.
         self.assertEqual(unclassified, set())
@@ -59,17 +61,17 @@ class KarnaActionBeforeHashTests(unittest.TestCase):
         return 200, json.loads(json.dumps(self.plugin))
 
     def _review(self):
-        with patch.object(app, "_kong_call", AsyncMock(side_effect=self._kong)), \
-             patch.object(app, "fetch_kong", AsyncMock(return_value={
+        with patch.object(app.console.kong, "call", AsyncMock(side_effect=self._kong)), \
+             patch.object(app.console.kong, "inventory", AsyncMock(return_value={
                  "services": [SERVICE], "karna_plugin_id_by_service": {"s1": "k1"}})):
-            return asyncio.run(app._review_write("karna_update_config",
+            return asyncio.run(app.console.assistant.review_write("karna_update_config",
                                                  {"service": "demo", "changes": {"limit_arg_num": 300}}))
 
     def _execute(self, exec_args, review):
         action = {"tool": "karna_update_config", "args": exec_args, "review": review}
-        with patch.object(app, "_kong_call", AsyncMock(side_effect=self._kong)), \
-             patch.object(app, "patch_engine", AsyncMock(return_value={"ok": True})) as patch_engine:
-            result = asyncio.run(app._execute_action(action, "admin@test"))
+        with patch.object(app.console.kong, "call", AsyncMock(side_effect=self._kong)), \
+             patch.object(app.console.config, "patch_engine", AsyncMock(return_value={"ok": True})) as patch_engine:
+            result = asyncio.run(app.console.assistant.execute_action(action, "admin@test"))
         return result, patch_engine
 
     def test_unchanged_plugin_runs(self):

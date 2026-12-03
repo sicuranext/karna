@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-import app
+from karna_console_core import stats as core_stats
 
 
 def event(ts, service, ip, *matches):
@@ -18,7 +18,7 @@ class RuleActivityTests(unittest.TestCase):
     def test_last_24h_per_rule_hourly_ips_services_and_blocked_share(self):
         now = datetime.now(timezone.utc)
         old = now - timedelta(days=3)
-        agg = app.aggregate([
+        agg = core_stats.aggregate([
             event(now, "shop", "10.0.0.1", ("942100", "block")),
             event(now, "shop", "10.0.0.1", ("942100", "block")),
             event(now - timedelta(hours=2), "blog", "10.0.0.2", ("942100", "detect"), ("913100", "detect")),
@@ -40,7 +40,7 @@ class RuleActivityTests(unittest.TestCase):
 
     def test_at_most_ten_rules(self):
         now = datetime.now(timezone.utc)
-        agg = app.aggregate([event(now, "s", "1.1.1.1", *[(f"r{i}", "detect") for i in range(14)])])
+        agg = core_stats.aggregate([event(now, "s", "1.1.1.1", *[(f"r{i}", "detect") for i in range(14)])])
         self.assertEqual(len(agg["rule_activity"]), 10)
 
 

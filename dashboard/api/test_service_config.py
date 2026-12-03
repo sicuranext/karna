@@ -1,13 +1,13 @@
 import unittest
 
-from fastapi import HTTPException
+from karna_console_core.errors import ConsoleError
 
-import app
+from karna_console_core import karna_config as core_karna_config
 
 
 class ServiceConfigurationTests(unittest.TestCase):
     def test_accepts_schema_backed_configuration_groups(self):
-        changes = app._normalize_service_changes({
+        changes = core_karna_config.normalize_service_changes({
             "mcp_enabled": True,
             "mcp_routes": ["/mcp", "/agents"],
             "request_methods_allowed": ["GET", "POST"],
@@ -29,12 +29,12 @@ class ServiceConfigurationTests(unittest.TestCase):
             {"auditlog_path": "/var/log/../secrets"},
             {"redis_host": "redis.local/path"},
         ):
-            with self.subTest(payload=payload), self.assertRaises(HTTPException) as raised:
-                app._normalize_service_changes(payload)
+            with self.subTest(payload=payload), self.assertRaises(ConsoleError) as raised:
+                core_karna_config.normalize_service_changes(payload)
             self.assertEqual(raised.exception.status_code, 422)
 
     def test_public_config_never_contains_redis_password(self):
-        public = app._public_service_config({
+        public = core_karna_config.public_service_config({
             "redis_password": "super-secret",
             "redis_host": "redis.internal",
         })
@@ -45,11 +45,11 @@ class ServiceConfigurationTests(unittest.TestCase):
 
     def test_password_is_redacted_from_audit_and_response_shapes(self):
         self.assertEqual(
-            app._audit_safe_config({"redis_password": "super-secret", "redis_host": "redis"}),
+            core_karna_config.audit_safe_config({"redis_password": "super-secret", "redis_host": "redis"}),
             {"redis_password": {"configured": True}, "redis_host": "redis"},
         )
         self.assertEqual(
-            app._audit_safe_config({"redis_password": None}),
+            core_karna_config.audit_safe_config({"redis_password": None}),
             {"redis_password": {"configured": False}},
         )
 
@@ -58,8 +58,8 @@ class ServiceConfigurationTests(unittest.TestCase):
             {"mcp_routes": [f"/route/{index}" for index in range(257)]},
             {"default_block_response_headers": {"bad header": "value"}},
         ):
-            with self.subTest(payload=list(payload)), self.assertRaises(HTTPException) as raised:
-                app._normalize_service_changes(payload)
+            with self.subTest(payload=list(payload)), self.assertRaises(ConsoleError) as raised:
+                core_karna_config.normalize_service_changes(payload)
             self.assertEqual(raised.exception.status_code, 422)
 
 

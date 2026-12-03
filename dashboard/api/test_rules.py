@@ -1,9 +1,9 @@
 import json
 import unittest
 
-from fastapi import HTTPException
+from karna_console_core.errors import ConsoleError
 
-import app
+from karna_console_core import karna_config as core_karna_config
 
 
 class NativeRuleValidationTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class NativeRuleValidationTests(unittest.TestCase):
             }],
         }
 
-        self.assertEqual(json.loads(app._serialize_rule("native", rule)), rule)
+        self.assertEqual(json.loads(core_karna_config.serialize_rule("native", rule)), rule)
 
     def test_rejects_rule_without_action_or_controls(self):
         rule = {
@@ -32,8 +32,8 @@ class NativeRuleValidationTests(unittest.TestCase):
             "phase": "access",
             "conditions": [{"variables": ["request.raw_path"], "op": "eq", "value": "/"}],
         }
-        with self.assertRaises(HTTPException) as raised:
-            app._serialize_rule("native", rule)
+        with self.assertRaises(ConsoleError) as raised:
+            core_karna_config.serialize_rule("native", rule)
         self.assertEqual(raised.exception.status_code, 422)
 
     def test_rejects_malformed_control_container(self):
@@ -43,8 +43,8 @@ class NativeRuleValidationTests(unittest.TestCase):
             "conditions": [{"variables": ["request.raw_path"], "op": "eq", "value": "/"}],
             "rule_control": {"remove_rule": {"rule_id": "1"}},
         }
-        with self.assertRaises(HTTPException) as raised:
-            app._serialize_rule("native", rule)
+        with self.assertRaises(ConsoleError) as raised:
+            core_karna_config.serialize_rule("native", rule)
         self.assertEqual(raised.exception.status_code, 422)
 
     def test_rejects_non_object_control_entry(self):
@@ -54,8 +54,8 @@ class NativeRuleValidationTests(unittest.TestCase):
             "conditions": [{"variables": ["request.raw_path"], "op": "eq", "value": "/"}],
             "rule_control": ["remove everything"],
         }
-        with self.assertRaises(HTTPException) as raised:
-            app._serialize_rule("native", rule)
+        with self.assertRaises(ConsoleError) as raised:
+            core_karna_config.serialize_rule("native", rule)
         self.assertEqual(raised.exception.status_code, 422)
 
 

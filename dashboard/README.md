@@ -234,12 +234,29 @@ records them, and a reload starts over. The assistant follows a short script
 (ask about false positives, a login rate limit or detection mode) and proposes
 changes through the same cards as the real one.
 
-Backend tests:
+The API is three Python packages in `api/`. `karna_console_core` holds the pure
+logic (audit log model, statistics, Karna configuration validation, the review
+of proposed changes, assistant tools and redaction) with no framework and no
+I/O. `karna_console_server` builds the FastAPI app with `create_app(deps)`: the
+dashboard, Karna configuration and assistant routes, which reach identity,
+events, Kong, assistant storage and models only through the interfaces in
+`deps.py`. `selfhosted` implements those interfaces for this edition (one admin,
+the SQLite event store, saved Kong connections, AI profiles) and adds its own
+routes; `app.py` assembles it.
+
+Backend tests, in an environment with `api/requirements.txt` installed:
 
 ```sh
 cd dashboard/api
 KARNA_DASH_DATA=$(mktemp -d) python3 -m unittest discover -p "test_*.py"
 ```
+
+`test_http_contract.py` runs `contract/scenario.py`: the console against fake Kong
+and model servers, through every endpoint, compared with
+`contract/http_contract.json` (responses, and the requests sent to Kong and to the
+model). It skips when the installed FastAPI, Starlette or httpx differ from the
+pinned ones. After an intended change to the API, regenerate the golden file with
+`python3 contract/scenario.py --update` and review its diff.
 
 Python dependencies are declared in `api/requirements.in`; `api/requirements.txt`
 is generated from it with hashes:

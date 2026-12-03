@@ -15,10 +15,8 @@ sees and rejects.
 from __future__ import annotations
 
 import json
-import os
 import re
 
-SKILL_DIR = os.getenv("KARNA_SKILL_DIR", "/app/skills/karna")
 SKILL_REFERENCES = ("rules", "configuration", "recipes", "deploy")
 
 MAX_RESULT_BYTES = 24_000
@@ -416,28 +414,6 @@ def args_hash(name: str, args: dict) -> str:
     import hashlib
     blob = json.dumps({"tool": name, "args": args}, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
-
-
-def read_skill_file(name: str) -> str:
-    if name not in SKILL_REFERENCES:
-        raise ValueError("unknown skill reference")
-    with open(os.path.join(SKILL_DIR, "reference", f"{name}.md"), encoding="utf-8") as fh:
-        return fh.read()[:40_000]
-
-
-def skill_overview() -> str:
-    """SKILL.md without its front matter, for the system prompt; empty when the
-    skill is not bundled (the assistant then works without it)."""
-    try:
-        with open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8") as fh:
-            text = fh.read()
-    except OSError:
-        return ""
-    if text.startswith("---"):
-        end = text.find("\n---", 3)
-        if end >= 0:
-            text = text[end + 4:]
-    return text.strip()[:12_000]
 
 
 def is_id(value) -> bool:

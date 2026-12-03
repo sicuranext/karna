@@ -10,9 +10,10 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 from fastapi import HTTPException
 
-import auth
-import egress
-import store
+from karna_console_core import egress
+from karna_console_server.model_client import request_headers
+
+from . import auth, store
 
 PROVIDERS = {
     "ollama": {"label": "Ollama", "base_url": "http://host.docker.internal:11434/v1", "local": True, "api_key": False},
@@ -159,26 +160,13 @@ def saved_with_key(profile_id: str) -> tuple[dict, str | None]:
     return profile, key
 
 
-def _headers(profile: dict, api_key: str | None) -> dict[str, str]:
-    headers = {"accept": "application/json"}
-    if api_key:
-        if profile["provider"] == "anthropic":
-            headers.update({"x-api-key": api_key, "anthropic-version": "2023-06-01"})
-        else:
-            headers["authorization"] = f"Bearer {api_key}"
-    bill_to = (profile.get("options") or {}).get("bill_to")
-    if profile["provider"] == "huggingface" and bill_to:
-        headers["X-HF-Bill-To"] = bill_to
-    return headers
-
-
 async def probe(profile: dict, api_key: str | None) -> dict:
     """Probe model discovery without ever returning request headers or credentials."""
     url = profile["base_url"].rstrip("/") + "/models"
     started = time.monotonic()
     try:
         async with egress.client(timeout=10.0, follow_redirects=False) as client:
-            response = await client.get(url, headers=_headers(profile, api_key))
+            response = await client.get(url, headers=request_headers(profile, api_key))
         response.raise_for_status()
         body = response.json()
     except httpx.HTTPStatusError as exc:

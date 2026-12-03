@@ -9,12 +9,15 @@ from unittest import mock
 
 from fastapi import HTTPException
 
+from karna_console_core.errors import ConsoleError
+
 import httpx
 
 import app
-import assistant_runtime
-import auth
-import store
+from karna_console_core import karna_config as core_karna_config
+from karna_console_server import model_client as assistant_runtime
+from selfhosted import auth
+from selfhosted import store
 
 RULE_A = json.dumps({"id": "a", "conditions": [{"variables": ["request.uri"], "op": "rx", "value": "x"}]})
 RULE_B = json.dumps({"id": "b", "conditions": [{"variables": ["request.uri"], "op": "rx", "value": "y"}]})
@@ -30,10 +33,10 @@ class EntryTagTests(unittest.IsolatedAsyncioTestCase):
                        "config": {"rules_request": [RULE_A, RULE_B]}}
         self.patched = mock.AsyncMock()
         self.patches = [
-            mock.patch.object(app, "_kong_get_plugin", new=mock.AsyncMock(side_effect=lambda c, pid: json.loads(json.dumps(self.plugin)))),
-            mock.patch.object(app, "_patch_cfg", new=self.patched),
-            mock.patch.object(app, "_kong_service_name", new=mock.AsyncMock(return_value="shop")),
-            mock.patch.object(app, "_kong_headers", return_value={}),
+            mock.patch.object(app.console.kong, "get_plugin", new=mock.AsyncMock(side_effect=lambda c, pid: json.loads(json.dumps(self.plugin)))),
+            mock.patch.object(app.console.kong, "patch_config", new=self.patched),
+            mock.patch.object(app.console.kong, "service_name", new=mock.AsyncMock(return_value="shop")),
+            mock.patch.object(app.console.kong, "headers", return_value={}),
         ]
         for p in self.patches:
             p.start()
@@ -45,22 +48,22 @@ class EntryTagTests(unittest.IsolatedAsyncioTestCase):
         self.tmp.cleanup()
 
     async def test_delete_without_tag_is_refused(self):
-        with self.assertRaises(HTTPException) as ctx:
-            await app.delete_rule("p1", "native", 0, None, "admin@example.com")
+        with self.assertRaises(ConsoleError) as ctx:
+            await app.console.config.delete_rule("p1", "native", 0, None, "admin@example.com")
         self.assertEqual(ctx.exception.status_code, 428)
         self.patched.assert_not_awaited()
 
     async def test_stale_tag_is_refused(self):
         # the operator saw rule "a" at index 0, but meanwhile "b" moved there
-        seen = app._etag(RULE_A)
+        seen = core_karna_config.etag(RULE_A)
         self.plugin["config"]["rules_request"] = [RULE_B]
-        with self.assertRaises(HTTPException) as ctx:
-            await app.delete_rule("p1", "native", 0, seen, "admin@example.com")
+        with self.assertRaises(ConsoleError) as ctx:
+            await app.console.config.delete_rule("p1", "native", 0, seen, "admin@example.com")
         self.assertEqual(ctx.exception.status_code, 409)
         self.patched.assert_not_awaited()
 
     async def test_matching_tag_deletes_and_records_the_old_content(self):
-        await app.delete_rule("p1", "native", 1, app._etag(RULE_B), "admin@example.com")
+        await app.console.config.delete_rule("p1", "native", 1, core_karna_config.etag(RULE_B), "admin@example.com")
         cfg = self.patched.await_args.args[2]
         self.assertEqual(cfg["rules_request"], [RULE_A])
         change = auth.read_changes(1)[0]
@@ -70,7 +73,7 @@ class EntryTagTests(unittest.IsolatedAsyncioTestCase):
     async def test_edit_records_before_and_after(self):
         new = {"id": "a", "conditions": [{"variables": ["request.uri"], "op": "rx", "value": "z"}],
                "action": {"fixed_response": {"status_code": 403}}}
-        await app.edit_rule("p1", "native", 0, {"rule": new}, app._etag(RULE_A), "admin@example.com")
+        await app.console.config.edit_rule("p1", "native", 0, {"rule": new}, core_karna_config.etag(RULE_A), "admin@example.com")
         change = auth.read_changes(1)[0]
         self.assertEqual(json.loads(change["before"])["conditions"][0]["value"], "x")
         self.assertEqual(json.loads(change["after"])["conditions"][0]["value"], "z")

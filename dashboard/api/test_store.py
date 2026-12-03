@@ -8,7 +8,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-import store
+from selfhosted import store
 
 
 class AuditIngestionTests(unittest.TestCase):

@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import app
+from karna_console_core import errors as core_errors
 
 KARNA_ID = "1e298995-0529-55d8-b342-3073dbd9e106"
 SERVICE = {"id": "a7d6e0b8-620f-53ce-96df-34f9cb6f7ff1", "name": "demo", "host": "echo", "port": 80,
@@ -31,9 +32,9 @@ def review(method, path, body=None):
     args = {"method": method, "path": path}
     if body is not None:
         args["body"] = body
-    with patch.object(app, "_kong_call", AsyncMock(side_effect=_kong)), \
-         patch.object(app, "fetch_kong", AsyncMock(return_value={"services": [SERVICE]})):
-        return asyncio.run(app._review_write("kong_request", args))[1]
+    with patch.object(app.console.kong, "call", AsyncMock(side_effect=_kong)), \
+         patch.object(app.console.kong, "inventory", AsyncMock(return_value={"services": [SERVICE]})):
+        return asyncio.run(app.console.assistant.review_write("kong_request", args))[1]
 
 
 def rule(entry):
@@ -50,11 +51,11 @@ class KongWriteReviewTests(unittest.TestCase):
     # ---- the rows of the review's table ----
     def test_null_on_a_karna_boolean_is_refused(self):
         for field in ("engine_blocking_mode", "coreruleset_enabled"):
-            with self.subTest(field=field), self.assertRaises(app.ToolError):
+            with self.subTest(field=field), self.assertRaises(core_errors.ToolError):
                 review("PATCH", f"/plugins/{KARNA_ID}", {"config": {field: None}})
 
     def test_string_on_a_karna_boolean_is_refused(self):
-        with self.assertRaises(app.ToolError):
+        with self.assertRaises(core_errors.ToolError):
             review("PATCH", f"/plugins/{KARNA_ID}", {"config": {"engine_blocking_mode": "false"}})
 
     def test_passthrough_any_override_is_named(self):

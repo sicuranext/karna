@@ -9,8 +9,8 @@ from unittest import mock
 
 import httpx
 
-import egress
-import kong_connection
+from karna_console_core import egress
+from selfhosted import kong_connection
 
 
 def _info(*ips):

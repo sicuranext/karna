@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 import app
+from karna_console_core import stats as core_stats
 
 
 def event(service, *rule_ids):
@@ -19,7 +20,7 @@ def event(service, *rule_ids):
 
 class RuleHitTests(unittest.TestCase):
     def test_aggregate_counts_every_match_and_keeps_service_scope(self):
-        aggregated = app.aggregate([
+        aggregated = core_stats.aggregate([
             event("wordpress", "first", "ratelimit_login"),
             event("echo", "ratelimit_login"),
         ])
@@ -31,8 +32,8 @@ class RuleHitTests(unittest.TestCase):
             {"ratelimit_login": 2, "first": 1},
         )
 
-    @patch("app.store.stats", return_value={"count": 1, "oldest": None, "newest": None, "db_bytes": 0})
-    @patch("app.store.get_ttl_days", return_value=30)
+    @patch("selfhosted.store.stats", return_value={"count": 1, "oldest": None, "newest": None, "db_bytes": 0})
+    @patch("selfhosted.store.get_ttl_days", return_value=30)
     def test_payload_assigns_hits_to_native_and_seclang_rules(self, _ttl, _stats):
         kong = {
             "connected": True,
@@ -56,7 +57,7 @@ class RuleHitTests(unittest.TestCase):
             "crs_inventory_by_plugin": {},
         }
 
-        payload = app.build_payload([
+        payload = app.console.payload([
             event("wordpress", "ratelimit_login", "990001"),
             event("wordpress", "ratelimit_login"),
         ], kong)

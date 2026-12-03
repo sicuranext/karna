@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 
-import assistant_tools as tools
+from karna_console_core import assistant_tools as tools
 
 R = tools.REDACTED
 

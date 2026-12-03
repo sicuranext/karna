@@ -6,9 +6,10 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-import ai_profiles
-import auth
-import store
+from selfhosted import ai_profiles
+from selfhosted import auth
+from selfhosted import store
+from karna_console_server.model_client import request_headers
 
 
 class AIProfileTests(unittest.TestCase):
@@ -72,7 +73,7 @@ class AIProfileTests(unittest.TestCase):
             "model": "openai/gpt-oss-120b:preferred", "api_key": "hf_secret",
             "options": {"bill_to": "security-team"},
         })
-        headers = ai_profiles._headers(profile, "hf_secret")
+        headers = request_headers(profile, "hf_secret")
         self.assertEqual(headers["X-HF-Bill-To"], "security-team")
         self.assertEqual(headers["authorization"], "Bearer hf_secret")
 

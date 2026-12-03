@@ -7,9 +7,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import app
-import auth
-import kong_connection
+from selfhosted import auth
+from selfhosted.connections import KongConnections
+from selfhosted import kong_connection
 
 
 class _AuthDir(unittest.TestCase):
@@ -86,38 +86,36 @@ class SetupTokenTests(_AuthDir):
 
 class KongTokenOriginTests(unittest.TestCase):
     def setUp(self):
-        self.saved = (app.KONG_ADMIN_TOKEN, app.KONG_ADMIN_TOKEN_ORIGIN, app.KONG_ADMIN_DEFAULT_URL)
-        app.KONG_ADMIN_TOKEN = "kong-admin-secret"
-        app.KONG_ADMIN_TOKEN_ORIGIN = ""
-        app.KONG_ADMIN_DEFAULT_URL = "https://kong.internal:8444"
+        self.kong = KongConnections(default_url="https://kong.internal:8444", token="kong-admin-secret",
+                                    token_origin="")
 
     def tearDown(self):
-        app.KONG_ADMIN_TOKEN, app.KONG_ADMIN_TOKEN_ORIGIN, app.KONG_ADMIN_DEFAULT_URL = self.saved
+        pass
 
     def conn(self, protocol, host, port):
         return kong_connection.validate({"protocol": protocol, "host": host, "port": port})
 
     def test_token_only_goes_to_its_origin(self):
-        self.assertEqual(app._kong_headers(self.conn("https", "kong.internal", 8444)),
+        self.assertEqual(self.kong.headers(self.conn("https", "kong.internal", 8444)),
                          {"Kong-Admin-Token": "kong-admin-secret"})
         for other in (self.conn("https", "attacker.example", 443),
                       self.conn("http", "kong.internal", 8444),        # same host, other scheme
                       self.conn("https", "kong.internal", 8001),       # same host, other port
                       self.conn("https", "10.9.9.9", 8444)):            # another private host
-            self.assertEqual(app._kong_headers(other), {})
+            self.assertEqual(self.kong.headers(other), {})
 
     def test_explicit_origin_overrides_the_default_url(self):
-        app.KONG_ADMIN_TOKEN_ORIGIN = "https://admin.kong.internal:8444"
-        self.assertEqual(app._kong_headers(self.conn("https", "kong.internal", 8444)), {})
-        self.assertTrue(app._kong_headers(self.conn("https", "admin.kong.internal", 8444)))
+        self.kong.token_origin_setting = "https://admin.kong.internal:8444"
+        self.assertEqual(self.kong.headers(self.conn("https", "kong.internal", 8444)), {})
+        self.assertTrue(self.kong.headers(self.conn("https", "admin.kong.internal", 8444)))
 
     def test_misconfigured_origin_sends_the_token_nowhere(self):
-        app.KONG_ADMIN_TOKEN_ORIGIN = "https://kong.internal:8444/admin?x=1"
-        self.assertEqual(app._kong_headers(self.conn("https", "kong.internal", 8444)), {})
+        self.kong.token_origin_setting = "https://kong.internal:8444/admin?x=1"
+        self.assertEqual(self.kong.headers(self.conn("https", "kong.internal", 8444)), {})
 
     def test_no_token_no_header(self):
-        app.KONG_ADMIN_TOKEN = ""
-        self.assertEqual(app._kong_headers(self.conn("https", "kong.internal", 8444)), {})
+        self.kong.token = ""
+        self.assertEqual(self.kong.headers(self.conn("https", "kong.internal", 8444)), {})
 
 
 if __name__ == "__main__":

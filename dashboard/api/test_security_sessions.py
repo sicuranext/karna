@@ -9,10 +9,10 @@ from unittest import mock
 
 from fastapi import HTTPException
 
-import ai_profiles
-import app
-import auth
-import store
+from selfhosted import ai_profiles
+from karna_console_core import review as core_review
+from selfhosted import auth
+from selfhosted import store
 
 PASSWORD = "correct horse battery"
 
@@ -140,27 +140,27 @@ class AIKeyReuseTests(_Data):
 
 class ProposalReviewTests(unittest.TestCase):
     def test_weakening_config_is_flagged(self):
-        review = app._proposal_review({"type": "update_config", "plugin_id": "p",
+        review = core_review.proposal_review({"type": "update_config", "plugin_id": "p",
                                        "changes": {"engine_blocking_mode": False, "paranoia_level": 1}})
         self.assertIn("Set engine_blocking_mode to false", review["changes"])
         self.assertIn("Turns blocking off: matches are only logged.", review["risks"])
         self.assertIn("Changes the paranoia level.", review["risks"])
 
     def test_hardening_config_is_not_flagged(self):
-        review = app._proposal_review({"type": "update_config", "plugin_id": "p",
+        review = core_review.proposal_review({"type": "update_config", "plugin_id": "p",
                                        "changes": {"engine_blocking_mode": True, "auditlog_enabled": True}})
         self.assertEqual(review["risks"], [])
 
     def test_global_passthrough_override_is_flagged(self):
-        review = app._proposal_review({"type": "add_override", "plugin_id": "p", "kind": "action",
+        review = core_review.proposal_review({"type": "add_override", "plugin_id": "p", "kind": "action",
                                        "entry": {"selector": {"any": True}, "action": {"type": "passthrough"}}})
         self.assertEqual(len(review["risks"]), 2)
 
     def test_rule_switching_the_engine_off_is_flagged(self):
-        review = app._proposal_review({"type": "add_rule", "plugin_id": "p", "kind": "native",
+        review = core_review.proposal_review({"type": "add_rule", "plugin_id": "p", "kind": "native",
                                        "rule": {"id": "r1", "rule_control": {"engine_off": True}}})
         self.assertTrue(review["risks"])
-        plain = app._proposal_review({"type": "add_rule", "plugin_id": "p", "kind": "native",
+        plain = core_review.proposal_review({"type": "add_rule", "plugin_id": "p", "kind": "native",
                                       "rule": {"id": "r2", "action": {"fixed_response": {"status_code": 403}}}})
         self.assertEqual(plain["risks"], [])
 

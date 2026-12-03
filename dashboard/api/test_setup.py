@@ -6,9 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import app
-import auth
-import store
+from selfhosted import auth, setup
+from selfhosted import store
 
 
 class SetupStateTests(unittest.TestCase):
@@ -31,20 +30,20 @@ class SetupStateTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_not_completed_on_a_new_console(self):
-        state = asyncio.run(app.setup_state(sub="admin@example.com"))
+        state = asyncio.run(setup.setup_state(sub="admin@example.com"))
         self.assertEqual(state, {"completed": False, "completed_at": None})
 
     def test_complete_persists_and_is_audited(self):
-        out = asyncio.run(app.setup_complete(payload={}, sub="admin@example.com"))
+        out = asyncio.run(setup.setup_complete(payload={}, sub="admin@example.com"))
         self.assertTrue(out["ok"])
-        state = asyncio.run(app.setup_state(sub="admin@example.com"))
+        state = asyncio.run(setup.setup_state(sub="admin@example.com"))
         self.assertTrue(state["completed"])
         self.assertEqual(state["completed_at"], out["completed_at"])
         self.assertEqual(auth.read_changes(10)[0]["action"], "setup_completed")
 
     def test_skip_is_recorded_as_skip(self):
-        asyncio.run(app.setup_complete(payload={"skipped": True}, sub="admin@example.com"))
-        self.assertTrue(asyncio.run(app.setup_state(sub="admin@example.com"))["completed"])
+        asyncio.run(setup.setup_complete(payload={"skipped": True}, sub="admin@example.com"))
+        self.assertTrue(asyncio.run(setup.setup_state(sub="admin@example.com"))["completed"])
         self.assertEqual(auth.read_changes(10)[0]["action"], "setup_skipped")
 
 

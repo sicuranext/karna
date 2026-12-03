@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 
 import app
+from karna_console_server import kong as server_kong
 
 
 class KongInventoryPaginationTests(unittest.IsolatedAsyncioTestCase):
@@ -20,7 +21,7 @@ class KongInventoryPaginationTests(unittest.IsolatedAsyncioTestCase):
             })
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            rows = await app._fetch_kong_pages(client, "https://kong.example.test:8444", "plugins")
+            rows = await server_kong.fetch_pages(client, "https://kong.example.test:8444", "plugins")
 
         self.assertEqual([row["id"] for row in rows], ["first", "second"])
         self.assertEqual(len(requested), 2)
@@ -34,10 +35,10 @@ class KongInventoryPaginationTests(unittest.IsolatedAsyncioTestCase):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             with self.assertRaisesRegex(ValueError, "changed origin"):
-                await app._fetch_kong_pages(client, "https://kong.example.test", "plugins")
+                await server_kong.fetch_pages(client, "https://kong.example.test", "plugins")
 
     def test_groups_crs_inventory_by_normalized_path(self):
-        groups = app._crs_inventory_groups([
+        groups = server_kong.crs_inventory_groups([
             {"id": "one", "name": "karna", "config": {"crs_plugins_path": "/plugins"}},
             {"id": "two", "name": "karna", "config": {"crs_plugins_path": "/plugins/"}},
             {"id": "three", "name": "karna", "config": {}},
@@ -49,23 +50,23 @@ class KongInventoryPaginationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_repeated_forced_refresh_is_coalesced_for_a_short_interval(self):
         cached = {"connected": True, "services": []}
-        previous = dict(app._kong_inventory_cache)
-        app._kong_inventory_cache.update({
-            "ts": app.time.monotonic(),
+        previous = dict(app.console.kong.cache)
+        app.console.kong.cache.update({
+            "ts": server_kong.time.monotonic(),
             "key": "https://kong.example.test",
             "data": cached,
             "task": None,
             "generation": 0,
         })
         try:
-            with patch.object(app, "_kong_admin_url", return_value="https://kong.example.test"), \
-                    patch.object(app, "_load_kong_inventory", new=AsyncMock()) as load:
-                result = await app._refresh_kong_inventory(force=True)
+            with patch.object(app.console.kong, "url", return_value="https://kong.example.test"), \
+                    patch.object(app.console.kong, "load_inventory", new=AsyncMock()) as load:
+                result = await app.console.kong.refresh(force=True)
             self.assertIs(result, cached)
             load.assert_not_awaited()
         finally:
-            app._kong_inventory_cache.clear()
-            app._kong_inventory_cache.update(previous)
+            app.console.kong.cache.clear()
+            app.console.kong.cache.update(previous)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 import unittest
 
-import app
-import kong_connection
+from selfhosted.connections import public_connection
+from selfhosted import kong_connection
 
 
 class KongConnectionTest(unittest.TestCase):
@@ -41,7 +41,7 @@ class KongConnectionTest(unittest.TestCase):
         )
 
     def test_dashboard_target_identity_exposes_only_public_connection_metadata(self):
-        public = app._public_connection({
+        public = public_connection({
             "id": "primary",
             "name": "Production",
             "protocol": "https",

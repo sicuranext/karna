@@ -206,13 +206,21 @@ all guarded — when no sibling plugin sets them, Karna works fine in isolation.
   image, strict CSP) and `api/` (FastAPI, stdlib SQLite event store). It ingests
   the audit-log JSONL files (and deletes each closed file once stored), reads
   and writes Kong through the Admin API, and has an optional AI assistant whose
-  writes wait for the admin's authorization (`app.py:_review_write`; raw
-  `kong_request` writes are risky by default, `_kong_write_review`). What reaches
-  the AI provider goes through `assistant_tools.redact` (name patterns, header
+  writes wait for the admin's authorization (`karna_console_server/assistant.py`,
+  `review_write`; raw `kong_request` writes are risky by default,
+  `karna_console_core/review.py:kong_write_review`). What reaches the AI provider
+  goes through `karna_console_core/assistant_tools.redact` (name patterns, header
   strings, URI / body parameters, sensitive `matched_parts`); `/config` is never
-  read. Details and security model in `dashboard/README.md`. Backend tests:
+  read. The API is split in three packages: `karna_console_core` (pure logic, no
+  framework or I/O), `karna_console_server` (`create_app(deps)`, the shared
+  routes, and the interfaces in `deps.py`) and `selfhosted` (the admin account,
+  SQLite store, saved Kong connections, AI profiles); `app.py` only assembles the
+  self-hosted edition. Details and security model in `dashboard/README.md`.
+  Backend tests, with `requirements.txt` installed (the HTTP contract test in
+  `contract/` skips on other framework versions):
   `cd dashboard/api && KARNA_DASH_DATA=$(mktemp -d) python3 -m unittest discover -p "test_*.py"`;
-  frontend: `npm run lint && npm run build` in `dashboard/web`.
+  after an intended API change, `python3 contract/scenario.py --update` and review
+  the golden file's diff. Frontend: `npm run lint && npm run build` in `dashboard/web`.
 - `compose.yaml` + `quickstart.sh` + `docker/quickstart/` — local trial stack
   (Kong + Karna + console + demo upstream). Separate networks per pair of
   services; the Admin API is bound by `kong-start.sh` to Kong's address on the

@@ -12,7 +12,10 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt
 
-COPY app.py auth.py store.py kong_connection.py ai_profiles.py assistant_runtime.py assistant_tools.py egress.py ./
+COPY app.py ./
+COPY karna_console_core/ ./karna_console_core/
+COPY karna_console_server/ ./karna_console_server/
+COPY selfhosted/ ./selfhosted/
 
 # The public Karna skill (.claude/skills/karna in the repository), passed by
 # compose as the "skills" build context: the assistant always works from the
