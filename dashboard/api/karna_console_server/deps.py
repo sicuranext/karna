@@ -63,7 +63,9 @@ class EventSource(Protocol):
     of None means every service of that source, never more."""
 
     def for_principal(self, principal: Principal) -> EventSource:
-        """The records `principal` may see at all (its tenant's, for instance)."""
+        """The records `principal` may see at all (its tenant's, for instance).
+        Return the same object for every principal of one tenant: the server
+        caches statistics and payloads per source object."""
 
     def statistics(self, scope: Scope, start_ms: int, end_ms: int) -> dict:
         """The dashboard's statistics over every record in scope from start_ms to
@@ -148,6 +150,11 @@ class Conversations(Protocol):
 
 
 class ModelProfiles(Protocol):
+    def list(self, principal: Principal) -> list[dict]:
+        """The models `principal` may chat with, as the assistant's picker shows
+        them: {"id", "name", "model", "is_default", "local"}; never credentials
+        or endpoints."""
+
     def resolve(self, principal: Principal, profile_id: str) -> tuple[dict, str | None]:
         """(profile, api key) of a model profile `principal` may use; raises a 404
         when there is none. A profile has id, name, provider, base_url, model and options."""
@@ -197,3 +204,6 @@ class Deps:
     skill: Skill
     settings: Settings
     console_settings: ConsoleSettings | None = None
+    # What this edition offers, for the UI (GET /api/capabilities): see
+    # karna_console_server.capabilities.DEFAULTS for the keys.
+    capabilities: Mapping[str, object] = field(default_factory=dict)

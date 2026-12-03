@@ -114,6 +114,9 @@ class NoConversations:
 
 
 class NoModels:
+    def list(self, principal):
+        return []
+
     def resolve(self, principal, profile_id):
         raise AssertionError("not used in these tests")
 
@@ -368,6 +371,44 @@ class TenantCacheTests(unittest.TestCase):
         asyncio.run(self.console.refresh_inventory(principal))
         asyncio.run(self.console.cached_payload(principal))
         self.assertEqual(self.events.sources["t1"].statistics_calls, 2)
+
+    def test_fresh_recomputes_but_not_more_often_than_the_minimum_interval(self):
+        principal = Principal("t1-owner", "T1")
+        calls = lambda: self.events.sources["t1"].statistics_calls  # noqa: E731
+        asyncio.run(self.console.cached_payload(principal))
+        asyncio.run(self.console.cached_payload(principal, fresh=True))     # too soon: reused
+        self.assertEqual(calls(), 1)
+        for cache in (self.console.dashboard_cache, self.console.statistics_cache):
+            for entry in cache.values():
+                entry["ts"] -= self.console.FRESH_MIN_INTERVAL
+                entry["done"] -= self.console.FRESH_MIN_INTERVAL
+        asyncio.run(self.console.cached_payload(principal, fresh=True))
+        self.assertEqual(calls(), 2)
+
+    def test_capabilities_publish_only_the_documented_keys(self):
+        from karna_console_server import capabilities
+        out = capabilities.resolve({"identity": "sso", "secret_url": "https://internal",
+                                    "retention": {"editable": True, "where": "/data"}})
+        self.assertEqual(set(out), set(capabilities.DEFAULTS))
+        self.assertEqual(set(out["retention"]), set(capabilities.DEFAULTS["retention"]))
+        self.assertEqual((out["identity"], out["retention"]["editable"]), ("sso", True))
+
+    def test_fresh_counts_from_the_end_of_the_last_computation(self):
+        self.console.deps.settings = Settings(cache_ttl=3600, statistics_ttl=3600)
+        principal = Principal("t1-owner", "T1")
+        asyncio.run(self.console.cached_payload(principal))
+        for cache in (self.console.dashboard_cache, self.console.statistics_cache):
+            for entry in cache.values():
+                entry["ts"] -= 60                       # started long ago, finished just now
+        asyncio.run(self.console.cached_payload(principal, fresh=True))
+        self.assertEqual(self.events.sources["t1"].statistics_calls, 1)
+        self.assertEqual(len(self.console.cache_locks), 0)
+
+    def test_capabilities_are_public_and_default_to_nothing_extra(self):
+        caps = self.client.get("/api/capabilities").json()
+        self.assertEqual(caps["identity"], "single-admin")
+        self.assertFalse(caps["kong_connections"] or caps["ai_profiles"] or caps["setup"])
+        self.assertEqual(caps["retention"], {"editable": False, "min_days": None, "max_days": None})
 
     def test_concurrent_requests_compute_the_statistics_once(self):
         principal = Principal("t1-owner", "T1")

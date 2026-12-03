@@ -2530,7 +2530,7 @@ strong { font-weight: 700; }
 .assistant-proposal-typed { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; font-size: 11px; color: var(--fg-2); }
 .assistant-proposal-typed code { font-family: var(--font-mono); color: var(--fg-1); }
 
-/* ---- First-run setup (views/Setup.jsx) ---- */
+/* ---- First-run setup (selfhosted/Setup.jsx) ---- */
 .setup-page { min-height: 100vh; padding: 48px 16px; background: var(--page); box-sizing: border-box; }
 .setup-wrap { width: 100%; max-width: 640px; margin: 0 auto; }
 .setup-brand { gap: 12px; margin-bottom: 24px; }

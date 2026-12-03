@@ -59,8 +59,10 @@ async def ingest_loop(console: Console, auditlog_dir: str, interval: float):
         try:
             res = await asyncio.to_thread(store.ingest_dir, auditlog_dir)
             removed = await asyncio.to_thread(store.cleanup_ttl)
+            # New or deleted events: the statistics are stale too. This console knows
+            # when events arrive, so it never shows numbers older than one scan.
             if res.get("ingested") or removed:
-                console.invalidate_dashboard(events=bool(removed))
+                console.invalidate_dashboard(events=True)
         except Exception:
             pass
         await asyncio.sleep(interval)

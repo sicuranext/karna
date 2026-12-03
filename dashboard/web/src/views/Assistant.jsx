@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Icon } from "../components/icons.jsx";
 import { api } from "../data/api.js";
+import { useConsole } from "../console/context.jsx";
 
 /* Links are shown as text, never as anchors: a model steered by what it read
  * could put data into a URL, and one click would send it out. The address
@@ -253,8 +254,8 @@ function mentionCatalog(data) {
 }
 
 export default function Assistant({ data, param, nav, navReplace }) {
+  const ctx = useConsole();
   const [profiles, setProfiles] = React.useState([]);
-  const [providers, setProviders] = React.useState([]);
   const [profileId, setProfileId] = React.useState("");
   const [conversations, setConversations] = React.useState([]);
   const [conversation, setConversation] = React.useState(null);
@@ -274,11 +275,11 @@ export default function Assistant({ data, param, nav, navReplace }) {
   const catalog = React.useMemo(() => mentionCatalog(data), [data]);
 
   const loadIndex = React.useCallback(async () => {
-    const [profileResponse, providerResponse, conversationResponse] = await Promise.all([
-      api.aiProfiles(), api.aiProviders(), api.conversations(),
+    const [profileResponse, conversationResponse] = await Promise.all([
+      api.assistantProfiles(), api.conversations(),
     ]);
     const nextProfiles = profileResponse.profiles || [];
-    setProfiles(nextProfiles); setProviders(providerResponse.providers || []);
+    setProfiles(nextProfiles);
     setConversations(conversationResponse.conversations || []);
     setProfileId((current) => current || nextProfiles.find((item) => item.is_default)?.id || nextProfiles[0]?.id || "");
   }, []);
@@ -412,10 +413,11 @@ export default function Assistant({ data, param, nav, navReplace }) {
     finally { setBusyId(null); }
   };
   const selectedProfile = profiles.find((item) => item.id === profileId);
-  const selectedProvider = providers.find((item) => item.id === selectedProfile?.provider);
 
-  if (!profiles.length) return (
+  if (!profiles.length) return ctx.capabilities.ai_profiles ? (
     <div className="view-inner"><div className="assistant-unconfigured card"><Icon name="chat" size={28} /><h1>Configure an AI profile</h1><p>The Karna assistant appears after at least one local or remote model profile is saved.</p><button className="btn primary" onClick={() => nav("settings")}>Open AI profile settings</button></div></div>
+  ) : (
+    <div className="view-inner"><div className="assistant-unconfigured card"><Icon name="chat" size={28} /><h1>The assistant is not available</h1><p>No model is available to this console right now.</p></div></div>
   );
 
   return (
@@ -430,7 +432,7 @@ export default function Assistant({ data, param, nav, navReplace }) {
       <section className="assistant-workspace">
         <header className="assistant-toolbar">
           <div><span className="eyebrow">Assistant · changes need your authorization</span><strong>{conversation?.title || "New conversation"}</strong></div>
-          <span className={`tag dot ${selectedProvider?.local ? "success" : "warning"}`}>{selectedProvider?.local ? "local" : "remote"}</span>
+          <span className={`tag dot ${selectedProfile?.local ? "success" : "warning"}`}>{selectedProfile?.local ? "local" : "remote"}</span>
           <select className="input sel" value={profileId} onChange={(event) => setProfileId(event.target.value)} aria-label="AI profile">{profiles.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.model}</option>)}</select>
         </header>
         <ConversationContent messages={conversation?.messages || []} activities={activities} proposals={proposals} actions={actions} onAuthorize={authorizeAction} onRejectAction={rejectAction} running={running} bottomRef={bottomRef} confirmId={confirmId} setConfirmId={setConfirmId} busyId={busyId} onApply={applyProposal} onReject={rejectProposal} />

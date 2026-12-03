@@ -5,7 +5,10 @@ import ReactDOM from "react-dom/client";
 import "./styles/fonts.css";
 
 import "./styles/karna-dash.css";
-import App from "./App.jsx";
+import { createConsole } from "./console/createConsole.jsx";
+import { selfhosted } from "./selfhosted/index.jsx";
+
+const App = createConsole(selfhosted);
 
 const boot = document.querySelector("#app .boot");
 if (boot) boot.remove();

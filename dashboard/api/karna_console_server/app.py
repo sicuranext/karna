@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+import weakref
 from contextlib import asynccontextmanager
 from typing import AsyncContextManager, Callable, Iterable
 
@@ -19,6 +20,7 @@ from karna_console_core.errors import ConsoleError
 from karna_console_core.payload import build_payload
 from karna_console_core.stats import window
 
+from . import capabilities as edition_capabilities
 from .assistant import Assistant
 from .authz import (
     ASSISTANT_APPLY, ASSISTANT_USE, AUDIT_READ, CONFIG_READ, CONFIG_WRITE, EVENTS_READ, permissions, require,
@@ -42,7 +44,8 @@ class Console:
         self.kong_clients: dict = {}        # KongAccess -> KongAdmin
         self.dashboard_cache: dict = {}     # (KongAdmin, event source, scope) -> {"ts", "value"}
         self.statistics_cache: dict = {}    # (event source, scope) -> {"ts", "value": (start_ms, statistics)}
-        self.cache_locks: dict = {}         # one computation at a time per cache key
+        # One computation at a time per cache key; a lock lives only while someone holds or waits on it.
+        self.cache_locks: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
         # Looked up on each call, so an edition (or a test) can replace them on the instance.
         self.config = KarnaConfig(lambda principal: self.kong_for(principal), deps.authz, deps.changes,
                                   lambda principal: self.invalidate(principal))
@@ -64,8 +67,9 @@ class Console:
 
     def invalidate_dashboard(self, events: bool = False) -> None:
         """Drop the cached dashboard payloads; with `events`, the cached statistics
-        too (after events were deleted). New events need no call: statistics are
-        recomputed after Settings.statistics_ttl."""
+        too: after events were added or deleted, when the edition knows it (the
+        self-hosted ingester does). Otherwise statistics are recomputed after
+        Settings.statistics_ttl."""
         self.dashboard_cache.clear()
         if events:
             self.statistics_cache.clear()
@@ -81,7 +85,7 @@ class Console:
                 return entry["value"]
             started = time.monotonic()
             value = await compute()
-            cache[key] = {"ts": started, "value": value}
+            cache[key] = {"ts": started, "done": time.monotonic(), "value": value}
             return value
 
     def invalidate(self, principal: Principal | None = None) -> None:
@@ -124,17 +128,30 @@ class Console:
         inventory = scoped_inventory(await kong.inventory(), scope)
         return self.payload(events, statistics, inventory, start_ms, kong.access)
 
-    async def cached_payload(self, principal: Principal) -> dict:
+    FRESH_MIN_INTERVAL = 5.0   # seconds: "fresh" never recomputes more often than this
+
+    async def cached_payload(self, principal: Principal, fresh: bool = False) -> dict:
         """payload_for, reused for Settings.cache_ttl by every principal with the
-        same Kong client, event source and scope."""
-        key = (self.kong_for(principal), self.deps.events.for_principal(principal), self.scope(principal))
+        same Kong client, event source and scope. `fresh` (the Refresh data
+        button) recomputes it and its statistics, unless they are younger than
+        FRESH_MIN_INTERVAL."""
+        source, scope = self.deps.events.for_principal(principal), self.scope(principal)
+        key = (self.kong_for(principal), source, scope)
+        if fresh:
+            now = time.monotonic()
+            for cache, cache_key in ((self.dashboard_cache, key), (self.statistics_cache, (source, scope))):
+                entry = cache.get(cache_key)
+                # counted from when the last computation ended, so a slow one cannot
+                # be restarted back to back
+                if entry is not None and now - entry["done"] >= self.FRESH_MIN_INTERVAL:
+                    cache.pop(cache_key, None)
         return await self._cached(self.dashboard_cache, key, self.deps.settings.cache_ttl,
                                   lambda: self.payload_for(principal))
 
-    async def dashboard(self, principal: Principal) -> JSONResponse:
+    async def dashboard(self, principal: Principal, fresh: bool = False) -> JSONResponse:
         require(self.deps.authz, principal, EVENTS_READ)
         require(self.deps.authz, principal, CONFIG_READ)
-        return JSONResponse(await self.cached_payload(principal))
+        return JSONResponse(await self.cached_payload(principal, fresh))
 
     async def refresh_inventory(self, principal: Principal) -> dict:
         """Force a complete inventory refresh after out-of-band Kong changes."""
@@ -172,6 +189,11 @@ def _shared_router(console: Console) -> APIRouter:
         # unauthenticated endpoint.
         return {"ok": True}
 
+    @router.get("/api/capabilities")
+    async def capabilities():
+        """What this edition offers. Public: the sign-in screen needs it."""
+        return edition_capabilities.resolve(console.deps.capabilities)
+
     @router.get("/api/me")
     async def me(principal: Principal = auth):
         """The caller and what they may do: the UI hides what is not allowed, the
@@ -180,8 +202,8 @@ def _shared_router(console: Console) -> APIRouter:
 
     # ---- read ----
     @router.get("/api/dashboard")
-    async def dashboard(principal: Principal = auth):
-        return await console.dashboard(principal)
+    async def dashboard(fresh: bool = False, principal: Principal = auth):
+        return await console.dashboard(principal, fresh)
 
     @router.get("/api/changes")
     async def changes(principal: Principal = auth):
@@ -247,6 +269,11 @@ def _shared_router(console: Console) -> APIRouter:
     async def assistant_conversation_delete(conversation_id: str, principal: Principal = auth):
         require(authz, principal, ASSISTANT_USE)
         return assistant.delete_conversation(principal, conversation_id)
+
+    @router.get("/api/assistant/profiles")
+    async def assistant_profiles(principal: Principal = auth):
+        require(authz, principal, ASSISTANT_USE)
+        return {"profiles": console.deps.models.list(principal)}
 
     @router.post("/api/assistant/actions/{action_id}/authorize")
     async def assistant_action_authorize(action_id: str, payload: dict | None = Body(default=None),

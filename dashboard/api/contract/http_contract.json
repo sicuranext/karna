@@ -8576,6 +8576,626 @@
   },
   {
    "body": {
+    "ai_profiles": true,
+    "identity": "single-admin",
+    "kong_connections": true,
+    "retention": {
+     "editable": true,
+     "max_days": 3650,
+     "min_days": 1
+    },
+    "setup": true
+   },
+   "kong": [],
+   "model": [],
+   "other_kong": [],
+   "request": "GET /api/capabilities",
+   "status": 200,
+   "step": "capabilities"
+  },
+  {
+   "body": {
+    "profiles": [
+     {
+      "id": "<uuid-1>",
+      "is_default": true,
+      "local": false,
+      "model": "fake-model",
+      "name": "Agent"
+     },
+     {
+      "id": "<uuid-2>",
+      "is_default": false,
+      "local": false,
+      "model": "legacy-model",
+      "name": "Legacy"
+     }
+    ]
+   },
+   "kong": [],
+   "model": [],
+   "other_kong": [],
+   "request": "GET /api/assistant/profiles",
+   "status": 200,
+   "step": "assistant profiles"
+  },
+  {
+   "body": {
+    "CATEGORY_COUNTS": [],
+    "CRS_FIX_IMPACT": {
+     "bridged": 6,
+     "buckets": [
+      {
+       "count": 38,
+       "name": "Protocol well-formedness (Kong/nginx already enforce)"
+      },
+      {
+       "count": 22,
+       "name": "Host / Connection semantics (Kong owns routing)"
+      },
+      {
+       "count": 18,
+       "name": "Browser-nicety, FP-prone on API clients"
+      },
+      {
+       "count": 17,
+       "name": "Config-as-rule (schema gates are authoritative)"
+      }
+     ],
+     "pruned": 95
+    },
+    "CRS_PLUGINS": [
+     {
+      "config_file_count": 2,
+      "installed": true,
+      "name": "drupal-rule-exclusions",
+      "services": [
+       "shop"
+      ]
+     },
+     {
+      "config_file_count": 1,
+      "installed": true,
+      "name": "wordpress-rule-exclusions",
+      "services": []
+     }
+    ],
+    "CRS_RULESETS": {
+     "generic": true,
+     "java": true,
+     "lfi": true,
+     "method_enforcement": true,
+     "multipart_attack": true,
+     "php": false,
+     "protocol_attack": true,
+     "protocol_enforcement": false,
+     "rce": true,
+     "rfi": true,
+     "scanner_detection": true,
+     "session_fixation": true,
+     "sqli": true,
+     "xss": true
+    },
+    "CUSTOM_SECRULES": [
+     {
+      "etag": "f45d4bebb43e0609",
+      "hits": 0,
+      "id": "2002",
+      "index": 0,
+      "plugin_id": "44444444-4444-4444-8444-444444444444",
+      "service": "shop",
+      "text": "SecRule ARGS \"@rx bad\" \"id:2002,phase:2,deny\""
+     }
+    ],
+    "ENGINE": {
+     "built_at": "unknown",
+     "commit": "unknown",
+     "commit_short": "unknown",
+     "crs_version": "4.28.0",
+     "name": "karna",
+     "version": "unknown"
+    },
+    "EVENTS": [],
+    "KONG_CONNECTED": true,
+    "KONG_CONNECTION": {
+     "active": true,
+     "host": "127.0.0.1",
+     "id": "<hex-44>",
+     "last_tested_at": "<epoch_s>",
+     "metadata": {
+      "hostname": "kong-fake",
+      "karna_plugins_count": 1,
+      "services_count": 2,
+      "version": "3.9.1"
+     },
+     "name": "Main Kong renamed",
+     "port": "<kong-port>",
+     "protocol": "http",
+     "source": "settings",
+     "url": "<kong>"
+    },
+    "LATENCY": {
+     "max": 0,
+     "p50": 0.0,
+     "p95": 0.0,
+     "p99": 0.0
+    },
+    "LOCAL_RULES": [
+     {
+      "action_kind": "block",
+      "etag": "fa333a2d5c770a5d",
+      "hits": 0,
+      "id": "1001",
+      "index": 0,
+      "message": "Block admin probes (edited)",
+      "phase": "access",
+      "plugin_id": "44444444-4444-4444-8444-444444444444",
+      "rule": {
+       "action": {
+        "block": {}
+       },
+       "conditions": [
+        {
+         "op": "beginsWith",
+         "target": "request.path",
+         "value": "/wp-admin"
+        }
+       ],
+       "id": "1001",
+       "message": "Block admin probes (edited)",
+       "phase": "access"
+      },
+      "service": "shop"
+     }
+    ],
+    "LOG_SOURCES": [
+     {
+      "detail": "0 events · 14-day TTL",
+      "format": "audit v2 · ingested from files",
+      "id": "sqlite",
+      "name": "Event store (SQLite)",
+      "on": true
+     }
+    ],
+    "LOG_STORE": {
+     "count": 0,
+     "db_bytes": "<number>",
+     "engine": "sqlite",
+     "newest": null,
+     "oldest": null,
+     "ttl_days": 14
+    },
+    "REDIS": {
+     "database": 0,
+     "host": "—",
+     "inspect_enabled": false,
+     "keepalive_pool_size": 64,
+     "on_error": "skip",
+     "port": 6379,
+     "timeout_ms": 50
+    },
+    "RULE_ACTION_OVERRIDES": [
+     {
+      "action": {
+       "type": "fix"
+      },
+      "by": "",
+      "etag": "31fba98f1f95ee3b",
+      "hits": 0,
+      "index": 0,
+      "note": "",
+      "plugin_id": "44444444-4444-4444-8444-444444444444",
+      "selector": {
+       "ids": [
+        "942100"
+       ]
+      },
+      "service": "shop"
+     }
+    ],
+    "RULE_ACTIVITY": [],
+    "RULE_RESPONSE_OVERRIDES": [
+     {
+      "by": "",
+      "etag": "23310b55536d44f2",
+      "index": 0,
+      "plugin_id": "44444444-4444-4444-8444-444444444444",
+      "response": {
+       "status_code": 406
+      },
+      "selector": {
+       "tags": [
+        "attack-xss"
+       ]
+      },
+      "service": "shop"
+     },
+     {
+      "by": "",
+      "etag": "3461e5d1f749703b",
+      "index": 1,
+      "plugin_id": "44444444-4444-4444-8444-444444444444",
+      "response": {
+       "body": "teapot",
+       "status_code": 418
+      },
+      "selector": {
+       "any": true
+      },
+      "service": "shop"
+     }
+    ],
+    "SERVICES": [
+     {
+      "config": {
+       "auditlog_enabled": true,
+       "auditlog_error_log_on_match": false,
+       "auditlog_format": "v2",
+       "auditlog_modsec": false,
+       "auditlog_only_on_match": false,
+       "auditlog_path": "/usr/local/openresty/nginx/logs",
+       "check_invalid_chars_in_path": false,
+       "check_special_chars_in_path": true,
+       "coreruleset_enabled": true,
+       "coreruleset_rulesets": {
+        "generic": true,
+        "java": true,
+        "lfi": true,
+        "method_enforcement": true,
+        "multipart_attack": true,
+        "php": false,
+        "protocol_attack": true,
+        "protocol_enforcement": false,
+        "rce": true,
+        "rfi": true,
+        "scanner_detection": true,
+        "session_fixation": true,
+        "sqli": true,
+        "xss": true
+       },
+       "crs_plugins_available": [
+        {
+         "config_file_count": 1,
+         "name": "wordpress-rule-exclusions"
+        },
+        {
+         "config_file_count": 2,
+         "name": "drupal-rule-exclusions"
+        }
+       ],
+       "crs_plugins_enabled": [
+        "drupal-rule-exclusions"
+       ],
+       "crs_plugins_path": "/opt/coreruleset-plugins/",
+       "custom_secrules_count": 1,
+       "default_50x_response_body": null,
+       "default_50x_response_headers": {},
+       "default_block_response_body": null,
+       "default_block_response_headers": {
+        "x-blocked": "yes"
+       },
+       "default_ratelimit_response_body": null,
+       "default_ratelimit_response_headers": {},
+       "engine_ac_pm": true,
+       "engine_blocking_mode": false,
+       "engine_fast_path": true,
+       "engine_re2_match": true,
+       "engine_re2_scan": true,
+       "ignore_from_local_ips": false,
+       "inspection_table_convert": [],
+       "limit_arg_name_length": 100,
+       "limit_arg_num": 255,
+       "limit_arg_value_length": 400,
+       "limit_invalid_chars_in_path": 1,
+       "limit_special_chars_in_path": 3,
+       "local_rules_enabled": true,
+       "mcp_block_legacy_sse_transport": false,
+       "mcp_detection_heuristic": false,
+       "mcp_enabled": false,
+       "mcp_max_event_size_bytes": 1048576,
+       "mcp_max_stream_buffer_bytes": 8388608,
+       "mcp_origin_check_enabled": true,
+       "mcp_origins_allowed": [],
+       "mcp_protocol_versions_allowed": [
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+       ],
+       "mcp_redact_authorization_in_audit": true,
+       "mcp_redact_session_id_in_audit": true,
+       "mcp_routes": [],
+       "paranoia_level": 3,
+       "private_debug": false,
+       "redis_database": 0,
+       "redis_host": "localhost",
+       "redis_inspect_enabled": false,
+       "redis_keepalive_idle_ms": 60000,
+       "redis_keepalive_pool_size": 64,
+       "redis_on_error": "skip",
+       "redis_password_configured": false,
+       "redis_port": 6379,
+       "redis_timeout_ms": 50,
+       "request_content_type_allowed": [
+        "application/x-www-form-urlencoded",
+        "multipart/form-data",
+        "multipart/related",
+        "text/xml",
+        "application/xml",
+        "application/soap+xml",
+        "application/json",
+        "application/cloudevents+json",
+        "application/cloudevents-batch+json"
+       ],
+       "request_content_type_charset_allowed": [
+        "utf-8",
+        "iso-8859-1",
+        "iso-8859-15",
+        "windows-1252"
+       ],
+       "request_content_type_enforce": true,
+       "request_headers_denied": [
+        "content-encoding",
+        "proxy",
+        "lock-token",
+        "content-range",
+        "if"
+       ],
+       "request_methods_allowed": [
+        "GET",
+        "HEAD",
+        "PUT",
+        "POST",
+        "DELETE",
+        "OPTIONS",
+        "PATCH",
+        "PROPFIND"
+       ],
+       "restricted_extensions": [],
+       "rules_request_count": 1,
+       "set_karna_headers": false,
+       "total_arg_value_length": 64000,
+       "try_bas64decode_if_possible": false,
+       "validate_utf8_encoding": true
+      },
+      "host": "shop.example",
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "shop",
+      "observed": {
+       "block_rate": 0.0,
+       "latency_p95_ms": 0.0,
+       "reqs_24h": 0,
+       "status": "healthy"
+      },
+      "plugin_id": "44444444-4444-4444-8444-444444444444",
+      "route_hosts": [
+       "shop.example"
+      ],
+      "route_id": "33333333-3333-4333-8333-333333333333",
+      "route_paths": [
+       "/"
+      ],
+      "routes": 1,
+      "upstream_url": "http://shop-upstream:8080/"
+     }
+    ],
+    "TOP_RULES": [],
+    "TRAFFIC": [
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 0,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 1,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 2,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 3,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 4,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 5,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 6,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 7,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 8,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 9,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 10,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 11,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 12,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 13,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 14,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 15,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 16,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 17,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 18,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 19,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 20,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 21,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 22,
+      "label": "<hour>",
+      "requests": 0
+     },
+     {
+      "allowed": 0,
+      "blocked": 0,
+      "h": 23,
+      "label": "<hour>",
+      "requests": 0
+     }
+    ]
+   },
+   "kong": [
+    {
+     "body": null,
+     "method": "GET",
+     "path": "/karna/crs-plugins/44444444-4444-4444-8444-444444444444",
+     "token": "<token>"
+    },
+    {
+     "body": null,
+     "method": "GET",
+     "path": "/plugins?offset=1",
+     "token": "<token>"
+    },
+    {
+     "body": null,
+     "method": "GET",
+     "path": "/plugins?size=1000",
+     "token": "<token>"
+    },
+    {
+     "body": null,
+     "method": "GET",
+     "path": "/routes?size=1000",
+     "token": "<token>"
+    },
+    {
+     "body": null,
+     "method": "GET",
+     "path": "/services?offset=1",
+     "token": "<token>"
+    },
+    {
+     "body": null,
+     "method": "GET",
+     "path": "/services?size=1000",
+     "token": "<token>"
+    }
+   ],
+   "model": [],
+   "other_kong": [],
+   "request": "GET /api/dashboard",
+   "status": 200,
+   "step": "dashboard fresh"
+  },
+  {
+   "body": {
     "ok": true
    },
    "kong": [],

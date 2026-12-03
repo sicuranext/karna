@@ -2,7 +2,7 @@
  * sample.js — and returned verbatim by the FastAPI backend at /api/dashboard)
  * into the display model the views consume. Sample vs live is just where that
  * raw shape comes from, chosen at build time via VITE_DATA_MODE. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as S from "./sample.js";
 import { api } from "./api.js";
 import { MODE } from "./mode.js";
@@ -110,7 +110,10 @@ export function useDashboard() {
   const [state, setState] = useState({ data: null, loading: true, error: null });
   const [inventoryState, setInventoryState] = useState({ loading: false, error: null });
   const [nonce, setNonce] = useState(0);
+  const freshRef = useRef(false);
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
+  // Refresh data: ask the server to recompute the statistics, not reuse them.
+  const refreshFresh = useCallback(() => { freshRef.current = true; setNonce((n) => n + 1); }, []);
   const refreshInventory = useCallback(async () => {
     if (MODE !== "live") return;
     setInventoryState({ loading: true, error: null });
@@ -138,14 +141,16 @@ export function useDashboard() {
       return;
     }
     setState((s) => ({ ...s, loading: true, error: null }));
-    api.dashboard()
+    const fresh = freshRef.current;
+    freshRef.current = false;
+    api.dashboard({ fresh })
       .then((json) => { if (alive) setState({ data: assemble(json), loading: false, error: null }); })
       .catch((err) => { if (alive) setState((s) => ({ data: s.data, loading: false, error: err.message || String(err) })); });
     return () => { alive = false; };
   }, [nonce]);
 
   return {
-    ...state, mode: MODE, refresh, refreshInventory,
+    ...state, mode: MODE, refresh, refreshFresh, refreshInventory,
     inventoryRefreshing: inventoryState.loading,
     inventoryError: inventoryState.error,
   };

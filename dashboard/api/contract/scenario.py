@@ -450,6 +450,9 @@ def run() -> dict:
         call("old token after password change", "GET", "/api/auth/me", token=token)
         token = body["token"]
         call("changes at the end", "GET", "/api/changes", token=token)
+        call("capabilities", "GET", "/api/capabilities")
+        call("assistant profiles", "GET", "/api/assistant/profiles", token=token)
+        call("dashboard fresh", "GET", "/api/dashboard", token=token, params={"fresh": "true"})
         call("logout", "POST", "/api/auth/logout", token=token)
         call("me after logout", "GET", "/api/auth/me", token=token)
 

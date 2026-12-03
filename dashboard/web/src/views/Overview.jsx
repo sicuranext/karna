@@ -56,7 +56,7 @@ function Onboarding({ nav }) {
   );
 }
 
-export default function Overview({ data, nav, writable, refresh }) {
+export default function Overview({ data, nav, writable, refreshFresh }) {
   // hover shared by the rule towers and the detections list: { rule, from }
   const [focus, setFocus] = React.useState(null);
   const fromScene = React.useCallback((v) => setFocus(v ? { ...v, from: "scene" } : null), []);
@@ -101,7 +101,7 @@ export default function Overview({ data, nav, writable, refresh }) {
           <p>Karna inspected {fmt(data.totalReq)} requests across {data.services.length} protected services. The control room surfaces what needs attention first; the evidence stays one click away.</p>
           <div className="posture-actions">
             <button className="btn primary" onClick={() => nav("events")}>Review enforced events<Icon name="arrowr" size={14} /></button>
-            {writable && <button className="btn ghost" onClick={refresh}><Icon name="refresh" size={15} />Refresh data</button>}
+            {writable && <button className="btn ghost" onClick={refreshFresh}><Icon name="refresh" size={15} />Refresh data</button>}
           </div>
         </div>
         <div className="posture-panel">

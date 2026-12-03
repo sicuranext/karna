@@ -152,7 +152,7 @@ API container (`dashboard-api`):
 | `KARNA_DASH_MAX_EVENTS` | `1000000` | Ceiling of stored events; the oldest are dropped first. |
 | `KARNA_INGEST_INTERVAL` | `5` | Seconds between audit log scans. |
 | `KARNA_KONG_INVENTORY_TTL` | `300` | Seconds the Kong services/routes/plugins inventory is cached. |
-| `KARNA_STATS_TTL` | `10` | Seconds the 24-hour statistics are reused; refreshing the Kong inventory recomputes them. |
+| `KARNA_STATS_TTL` | `10` | Seconds the 24-hour statistics are reused; new events and Refresh data recompute them. |
 | `KARNA_MAX_EVENTS` | `300` | Recent events listed on the Events page. |
 | `KARNA_CRS_VERSION` | `4.x` | CoreRuleSet version shown in the console. |
 
@@ -234,6 +234,17 @@ records them, and a reload starts over. The assistant follows a short script
 (ask about false positives, a login rate limit or detection mode) and proposes
 changes through the same cards as the real one.
 
+The web app is built the same way. `src/console/` is the shared console:
+`createConsole(edition)` returns the app (shell, router, shared views), and
+what it shows comes from registries. Navigation entries and Settings sections
+are lists of `{ id, ..., order, show(ctx) }`, where `ctx` carries the
+edition's capabilities (`GET /api/capabilities`: identity type, setup, Kong
+connections, AI profiles, retention) and the caller's permissions
+(`GET /api/me`); write buttons follow `config.write`. `src/selfhosted/` is this
+edition: the email and password sign-in, the first-run setup, and the Settings
+sections for Kong connections, AI profiles, retention and the admin account.
+`src/main.jsx` mounts `createConsole(selfhosted)`.
+
 The API is three Python packages in `api/`. `karna_console_core` holds the pure
 logic (audit log model, statistics, Karna configuration validation, the review
 of proposed changes, assistant tools and redaction) with no framework and no
@@ -253,7 +264,9 @@ others out, and a plugin of a service outside them answers like a missing one
 (404). `kong.raw`, the assistant's direct Admin API calls, holds only for a
 principal who sees every service. Change-log entries about a service carry its
 `service_id`. `GET /api/me` returns the caller with the allowed actions and
-services.
+services. `GET /api/capabilities` (public: the sign-in screen
+needs it) says what the edition offers, so the UI never checks an edition
+name; `GET /api/assistant/profiles` lists the models the caller may chat with.
 
 Events reach the shared server through questions, never as a bulk list:
 `EventSource.statistics` returns the dashboard's statistics over every event
@@ -263,8 +276,10 @@ returns one page of events. The self-hosted store computes the statistics by
 reading the window in batches; a store with aggregations (such as
 Elasticsearch) can answer with one aggregation query. The server reuses the
 statistics per event source and scope (`KARNA_STATS_TTL`, 10 seconds by
-default; refreshing the Kong inventory recomputes them) and computes them once
-when several requests arrive together. Audit records hold attacker-controlled
+default) and computes them once when several requests arrive together; the
+self-hosted ingester drops them whenever it stores new events, and Refresh
+data (`GET /api/dashboard?fresh=true`) recomputes them, at most once every 5
+seconds. Audit records hold attacker-controlled
 values, so every field is type-checked before it is counted and the distinct
 IPs kept per rule are bounded. The self-hosted admin may do everything; `test_authz.py` covers the
 checks with a restricted principal.

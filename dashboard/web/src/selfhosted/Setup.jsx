@@ -3,7 +3,7 @@ import { Brand } from "../components/brand.jsx";
 import { Icon } from "../components/icons.jsx";
 import { CopyBtn } from "../components/ui.jsx";
 import { api } from "../data/api.js";
-import { useAuth } from "../auth/AuthProvider.jsx";
+import { useAuth } from "./AuthProvider.jsx";
 
 /* First-run setup, shown after sign-in until it is finished or skipped once
  * (kept server-side), and again from Settings → "Run setup again".

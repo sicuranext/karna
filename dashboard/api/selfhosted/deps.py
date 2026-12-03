@@ -115,6 +115,11 @@ class StoreConversationsView:
 
 
 class SavedProfiles:
+    def list(self, principal: Principal) -> list[dict]:
+        return [{"id": p["id"], "name": p["name"], "model": p["model"], "is_default": bool(p["is_default"]),
+                 "local": bool(ai_profiles.PROVIDERS.get(p["provider"], {}).get("local"))}
+                for p in store.list_ai_profiles()]
+
     def resolve(self, principal: Principal, profile_id: str) -> tuple[dict, str | None]:
         return ai_profiles.saved_with_key(profile_id)
 
@@ -172,5 +177,12 @@ def build_deps() -> tuple[Deps, KongConnections, Retention]:
             kong_inventory_ttl=float(os.getenv("KARNA_KONG_INVENTORY_TTL", "300")),
         ),
         console_settings=retention,
+        capabilities={
+            "identity": "single-admin",
+            "setup": True,
+            "kong_connections": True,
+            "ai_profiles": True,
+            "retention": {"editable": True, "min_days": store.TTL_MIN_DAYS, "max_days": store.TTL_MAX_DAYS},
+        },
     )
     return deps, kong, retention

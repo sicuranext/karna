@@ -1,6 +1,6 @@
 import React from "react";
-import { Icon } from "./icons.jsx";
-import { Modal } from "./modal.jsx";
+import { Icon } from "../components/icons.jsx";
+import { Modal } from "../components/modal.jsx";
 import { api } from "../data/api.js";
 import { MODE } from "../data/index.js";
 

@@ -1,7 +1,7 @@
 import React from "react";
 import { Brand } from "../components/brand.jsx";
 import { Icon } from "../components/icons.jsx";
-import { useAuth } from "../auth/AuthProvider.jsx";
+import { useAuth } from "./AuthProvider.jsx";
 import { CopyBtn } from "../components/ui.jsx";
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;

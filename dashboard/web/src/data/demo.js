@@ -263,6 +263,7 @@ export const demoApi = {
   // ---- the scripted assistant ----
   aiProfiles: async () => ({ profiles: [{ id: "demo", name: "Demo assistant", provider: "demo", model: "scripted", is_default: true }] }),
   aiProviders: async () => ({ providers: [{ id: "demo", label: "Scripted demo", local: true }] }),
+  assistantProfiles: async () => ({ profiles: [{ id: "demo", name: "Demo assistant", model: "scripted", is_default: true, local: true }] }),
   conversations: async () => ({ conversations: [...state.conversations.values()]
     .sort((a, b) => b.updated_at - a.updated_at)
     .map((c) => ({ id: c.id, title: c.title, profile_id: c.profile_id,
