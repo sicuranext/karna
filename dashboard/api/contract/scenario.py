@@ -47,7 +47,8 @@ def _events(base_hour: datetime) -> list[dict]:
         return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def ev(rid, hours_ago, service, ip, status, matches, latency=10, uri="/"):
-        return {"request_id": rid, "timestamp": at(hours_ago), "service": {"name": service, "id": "x"},
+        service_id = {"shop": fakes.SHOP_ID, "api": fakes.API_ID}[service]
+        return {"request_id": rid, "timestamp": at(hours_ago), "service": {"name": service, "id": service_id},
                 "client": {"ip": ip}, "request": {"method": "GET", "uri": uri},
                 "response": {"status": status, "latencies": {"kong": latency}},
                 "engine": {"name": "karna", "version": "1.9.0", "commit": "abcdef1234567"},

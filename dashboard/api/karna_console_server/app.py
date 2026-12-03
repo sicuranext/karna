@@ -7,6 +7,7 @@ with `lifespan`; both receive the `Console`, so they can use the same Kong
 client and drop the same caches."""
 from __future__ import annotations
 
+import asyncio
 import time
 from contextlib import asynccontextmanager
 from typing import AsyncContextManager, Callable, Iterable
@@ -16,6 +17,7 @@ from fastapi.responses import JSONResponse
 
 from karna_console_core.errors import ConsoleError
 from karna_console_core.payload import build_payload
+from karna_console_core.stats import window
 
 from .assistant import Assistant
 from .authz import (
@@ -35,30 +37,52 @@ class Console:
         # The Kong client of the edition's default target; other targets (one per
         # tenant, in an edition that has tenants) get their own, see kong_for.
         self.kong = KongAdmin(deps.kong, deps.settings.kong_inventory_ttl)
-        self.kong_clients: dict[int, KongAdmin] = {}
-        self.dashboard_cache: dict = {}   # (Kong client, scope) -> {"ts", "data"}
+        # Caches are keyed by the objects themselves (a target, a Kong client, an
+        # event source), which keeps them alive: an id() could be reused.
+        self.kong_clients: dict = {}        # KongTarget -> KongAdmin
+        self.dashboard_cache: dict = {}     # (KongAdmin, event source, scope) -> {"ts", "value"}
+        self.statistics_cache: dict = {}    # (event source, scope) -> {"ts", "value": (start_ms, statistics)}
+        self.cache_locks: dict = {}         # one computation at a time per cache key
         # Looked up on each call, so an edition (or a test) can replace them on the instance.
         self.config = KarnaConfig(lambda principal: self.kong_for(principal), deps.authz, deps.changes,
                                   lambda principal: self.invalidate(principal))
         self.assistant = Assistant(deps, lambda principal: self.kong_for(principal), self.config,
-                                   lambda events, inventory, target=None: self.payload(events, inventory, target),
+                                   lambda principal: self.cached_payload(principal),
                                    lambda principal: self.invalidate(principal))
 
     def kong_for(self, principal: Principal) -> KongAdmin:
         target = self.deps.kong.for_principal(principal)
         if target is self.deps.kong:
             return self.kong
-        client = self.kong_clients.get(id(target))
-        if client is None or client.target is not target:
-            client = KongAdmin(target, self.deps.settings.kong_inventory_ttl)
-            self.kong_clients[id(target)] = client
+        client = self.kong_clients.get(target)
+        if client is None:
+            client = self.kong_clients[target] = KongAdmin(target, self.deps.settings.kong_inventory_ttl)
         return client
 
     def scope(self, principal: Principal):
         return self.deps.authz.visible_services(principal)
 
-    def invalidate_dashboard(self) -> None:
+    def invalidate_dashboard(self, events: bool = False) -> None:
+        """Drop the cached dashboard payloads; with `events`, the cached statistics
+        too (after events were deleted). New events need no call: statistics are
+        recomputed after Settings.statistics_ttl."""
         self.dashboard_cache.clear()
+        if events:
+            self.statistics_cache.clear()
+
+    async def _cached(self, cache: dict, key, ttl: float, compute):
+        entry = cache.get(key)
+        if entry is not None and time.monotonic() - entry["ts"] < ttl:
+            return entry["value"]
+        lock = self.cache_locks.setdefault((id(cache), key), asyncio.Lock())
+        async with lock:
+            entry = cache.get(key)
+            if entry is not None and time.monotonic() - entry["ts"] < ttl:
+                return entry["value"]
+            started = time.monotonic()
+            value = await compute()
+            cache[key] = {"ts": started, "value": value}
+            return value
 
     def invalidate(self, principal: Principal | None = None) -> None:
         """After a change to Kong: drop the dashboard payloads and the Kong inventory
@@ -71,30 +95,46 @@ class Console:
         else:
             self.kong_for(principal).invalidate()
 
-    def payload(self, events: list[dict], inventory: dict, target=None) -> dict:
-        """The dashboard payload. `target` is the Kong target the inventory came
-        from (default: the edition's), which decides what the browser sees of it."""
+    def payload(self, events: list[dict], statistics: dict, inventory: dict, start_ms: int, target=None) -> dict:
+        """The dashboard payload from its parts. `target` is the Kong target the
+        inventory came from (default: the edition's): it decides what the browser
+        sees of the connection."""
         settings = self.deps.settings
         log_store, log_sources = self.deps.events.describe()
         connection = inventory.get("connection")
         public = ((target or self.deps.kong).public(connection)
                   if isinstance(connection, dict) and connection.get("id") else None)
-        return build_payload(events, inventory, crs_version=settings.crs_version, max_events=settings.max_events,
+        return build_payload(events, statistics, inventory, start_ms=start_ms, crs_version=settings.crs_version,
                              log_store=log_store, log_sources=log_sources, connection=public)
+
+    async def payload_for(self, principal: Principal) -> dict:
+        """The dashboard payload `principal` may see: statistics over the last 24
+        hours and the newest events of its scope, and its scoped Kong inventory."""
+        kong, scope = self.kong_for(principal), self.scope(principal)
+        source = self.deps.events.for_principal(principal)
+
+        async def compute_statistics():
+            start_ms, end_ms = window()
+            return start_ms, await asyncio.to_thread(source.statistics, scope, start_ms, end_ms)
+
+        start_ms, statistics = await self._cached(self.statistics_cache, (source, scope),
+                                                  self.deps.settings.statistics_ttl, compute_statistics)
+        events = await asyncio.to_thread(source.query, scope, None, None, None, None, None, None,
+                                         self.deps.settings.max_events)
+        inventory = scoped_inventory(await kong.inventory(), scope)
+        return self.payload(events, statistics, inventory, start_ms, kong.target)
+
+    async def cached_payload(self, principal: Principal) -> dict:
+        """payload_for, reused for Settings.cache_ttl by every principal with the
+        same Kong client, event source and scope."""
+        key = (self.kong_for(principal), self.deps.events.for_principal(principal), self.scope(principal))
+        return await self._cached(self.dashboard_cache, key, self.deps.settings.cache_ttl,
+                                  lambda: self.payload_for(principal))
 
     async def dashboard(self, principal: Principal) -> JSONResponse:
         require(self.deps.authz, principal, EVENTS_READ)
         require(self.deps.authz, principal, CONFIG_READ)
-        kong, scope = self.kong_for(principal), self.scope(principal)
-        now = time.monotonic()
-        cache = self.dashboard_cache.get((id(kong), scope))
-        if cache is not None and (now - cache["ts"]) < self.deps.settings.cache_ttl:
-            return JSONResponse(cache["data"])
-        events = self.deps.events.for_principal(principal).recent(scope)
-        inventory = scoped_inventory(await kong.inventory(), scope)
-        payload = self.payload(events, inventory, kong.target)
-        self.dashboard_cache[(id(kong), scope)] = {"ts": now, "data": payload}
-        return JSONResponse(payload)
+        return JSONResponse(await self.cached_payload(principal))
 
     async def refresh_inventory(self, principal: Principal) -> dict:
         """Force a complete inventory refresh after out-of-band Kong changes."""

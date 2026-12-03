@@ -10,6 +10,7 @@ import asyncio
 import json
 import sys
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -19,6 +20,7 @@ import fakes  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
 
 from karna_console_core.errors import ToolError  # noqa: E402
+from karna_console_core.stats import count_rule_actions, statistics_from_events  # noqa: E402
 from karna_console_server import Deps, Settings, create_app  # noqa: E402
 from karna_console_server.authz import ACTIONS, KONG_RAW  # noqa: E402
 from karna_console_server.deps import Principal  # noqa: E402
@@ -69,8 +71,11 @@ class MemoryEvents:
     def _scoped(self, scope):
         return [e for e in self.events if scope is None or e["service"]["id"] in scope]
 
-    def recent(self, scope):
-        return self._scoped(scope)
+    def statistics(self, scope, start_ms, end_ms):
+        return statistics_from_events(self._scoped(scope), start_ms, end_ms)
+
+    def rule_actions(self, scope, service, since_ms, limit):
+        return count_rule_actions(self._scoped(scope), limit)
 
     def query(self, scope, service, rule_id, client_ip, action, since_ms, path_contains, limit):
         out = [e for e in self._scoped(scope) if service in (None, e["service"]["name"], e["service"]["id"])]
@@ -122,7 +127,7 @@ class NoSkill:
 
 
 def event(rid, service_id, service_name):
-    return {"request_id": rid, "timestamp": "2026-01-01T00:00:00Z",
+    return {"request_id": rid, "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "service": {"id": service_id, "name": service_name}, "client": {"ip": "198.51.100.1"},
             "request": {"method": "GET", "uri": "/"}, "response": {"status": 403},
             "matches": [{"rule_id": "942100", "action": "block", "message": "SQL injection"}]}
@@ -181,6 +186,8 @@ class AuthzTests(unittest.TestCase):
         self.assertEqual([s["id"] for s in member["SERVICES"]], [API])
         self.assertEqual({r["plugin_id"] for r in member["LOCAL_RULES"]}, {API_KARNA})
         self.assertEqual([e["request_id"] for e in member["EVENTS"]], ["api-1"])
+        self.assertEqual(sum(b["requests"] for b in member["TRAFFIC"]), 1)
+        self.assertEqual(sum(b["requests"] for b in owner["TRAFFIC"]), 2)
         self.assertFalse(any(o["plugin_id"] == fakes.KARNA_ID for o in member["RULE_ACTION_OVERRIDES"]))
 
     def test_cached_dashboard_is_not_shared_across_scopes(self):
@@ -258,6 +265,8 @@ class AuthzTests(unittest.TestCase):
     def test_read_tools_are_limited_to_the_scope(self):
         services = self.run_read("api-member", "list_services", {})["services"]
         self.assertEqual([s["id"] for s in services], [API])
+        stats = self.run_read("api-member", "rule_stats", {})
+        self.assertEqual(stats["events_scanned"], 1)
         found = self.run_read("api-member", "search_events", {"limit": 10})
         self.assertEqual([e["request_id"] for e in found["events"]], ["api-1"])
         with self.assertRaises(ToolError):
@@ -298,6 +307,66 @@ class AuthzTests(unittest.TestCase):
             self.review("reader", "karna_update_config", {"service": "api", **change})
         _, review = self.review("api-member", "karna_update_config", {"service": "api", **change})
         self.assertEqual(review["operation"]["plugin_id"], API_KARNA)
+
+
+
+class CountingEvents(MemoryEvents):
+    def __init__(self, events):
+        super().__init__(events)
+        self.statistics_calls = 0
+
+    def statistics(self, scope, start_ms, end_ms):
+        self.statistics_calls += 1
+        return super().statistics(scope, start_ms, end_ms)
+
+
+class TenantEvents:
+    """One event source per tenant; principals "t1-..." and "t2-..."."""
+
+    def __init__(self):
+        self.sources = {"t1": CountingEvents([event("t1-ev", API, "api")]),
+                        "t2": CountingEvents([event("t2-ev", API, "api")])}
+
+    def for_principal(self, principal):
+        return self.sources[principal.id.split("-")[0]]
+
+    def describe(self):
+        return {"engine": "memory"}, []
+
+
+@unittest.skipIf(_version_mismatch(), _version_mismatch() or "")
+class TenantCacheTests(unittest.TestCase):
+    def setUp(self):
+        from fastapi.testclient import TestClient
+        self.kong = fakes.FakeKong()
+        self.events = TenantEvents()
+        users = {"t1-owner": (ALL, None), "t2-owner": (ALL, None)}
+        deps = Deps(identity=HeaderIdentity(), authz=TableAuthz(users), changes=MemoryChanges(), events=self.events,
+                    kong=FakeKongTarget(self.kong.url), conversations=NoConversations(), models=NoModels(),
+                    skill=NoSkill(), settings=Settings())
+        self.app = create_app(deps)
+        self.console = self.app.state.console
+        self.client = TestClient(self.app)
+
+    def tearDown(self):
+        self.client.close()
+        self.kong.stop()
+
+    def test_same_target_and_scope_do_not_share_the_cache_across_tenants(self):
+        one = self.client.get("/api/dashboard", headers={"x-test-user": "t1-owner"}).json()
+        two = self.client.get("/api/dashboard", headers={"x-test-user": "t2-owner"}).json()
+        self.assertEqual([e["request_id"] for e in one["EVENTS"]], ["t1-ev"])
+        self.assertEqual([e["request_id"] for e in two["EVENTS"]], ["t2-ev"])
+
+    def test_concurrent_requests_compute_the_statistics_once(self):
+        principal = Principal("t1-owner", "T1")
+
+        async def many():
+            return await asyncio.gather(*(self.console.cached_payload(principal) for _ in range(8)))
+
+        payloads = asyncio.run(many())
+        self.assertEqual(self.events.sources["t1"].statistics_calls, 1)
+        self.assertTrue(all(p is payloads[0] for p in payloads))
 
 
 if __name__ == "__main__":

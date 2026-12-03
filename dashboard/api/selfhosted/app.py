@@ -60,7 +60,7 @@ async def ingest_loop(console: Console, auditlog_dir: str, interval: float):
             res = await asyncio.to_thread(store.ingest_dir, auditlog_dir)
             removed = await asyncio.to_thread(store.cleanup_ttl)
             if res.get("ingested") or removed:
-                console.invalidate_dashboard()
+                console.invalidate_dashboard(events=bool(removed))
         except Exception:
             pass
         await asyncio.sleep(interval)

@@ -866,6 +866,29 @@ def recent_events(limit: int = 3000) -> list[dict]:
     return out
 
 
+def events_between(start_ms: int, end_ms: int, batch: int = 5000):
+    """Every audit record with start_ms <= ts <= end_ms, oldest first, read in
+    batches by (ts, request_id) so the store lock is never held for long."""
+    last = (int(start_ms), "")       # every request_id sorts after ""
+    while True:
+        with _lock:
+            c = _connect()
+            # ts >= the cursor bounds the index range, so each batch starts where
+            # the previous one ended instead of at the oldest stored event.
+            rows = c.execute(
+                "SELECT ts, request_id, raw FROM events WHERE ts >= ? AND ts <= ? AND (ts > ? OR request_id > ?) "
+                "ORDER BY ts, request_id LIMIT ?",
+                (last[0], int(end_ms), last[0], last[1], int(batch))).fetchall()
+        for row in rows:
+            try:
+                yield json.loads(row["raw"])
+            except (TypeError, ValueError):
+                continue
+        if len(rows) < batch:
+            return
+        last = (rows[-1]["ts"], rows[-1]["request_id"])
+
+
 def query_events(service: str | None = None, rule_id: str | None = None, client_ip: str | None = None,
                  action: str | None = None, since_ms: int | None = None, path_contains: str | None = None,
                  limit: int = 20, scan: int = 5000) -> list[dict]:

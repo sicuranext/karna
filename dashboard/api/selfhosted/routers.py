@@ -270,7 +270,7 @@ def settings_router(console: Console, retention: Retention) -> APIRouter:
         if payload.get("confirm") is not True:
             raise HTTPException(status_code=400, detail="purge requires confirm:true")
         res = await asyncio.to_thread(store.purge, retention.auditlog_dir)
-        console.invalidate_dashboard()
+        console.invalidate_dashboard(events=True)
         auth.append_change({"actor": principal.id, "action": "logs_purge", "service": "—",
                             "detail": {"events": res["events"], "files": res["files"]}})
         return {"ok": True, **res}

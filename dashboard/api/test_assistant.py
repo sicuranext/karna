@@ -137,9 +137,7 @@ class AssistantBoundaryTests(unittest.TestCase):
             "TOP_RULES": [{"rule_id": "942100", "message": "SQL injection detected", "hits": 7, "action": "detect"}],
             "EVENTS": [],
         }
-        with patch.object(app.console.deps.events, "recent", return_value=[]), \
-                patch.object(app.console.kong, "inventory", new=AsyncMock(return_value={})), \
-                patch.object(app.console, "payload", return_value=payload):
+        with patch.object(app.console, "payload_for", new=AsyncMock(return_value=payload)):
             resources = asyncio.run(app.console.assistant.resources(Principal("admin", "admin"), [{"type": "rule", "id": "observed:942100"}]))
         self.assertEqual(resources[0]["rule"]["id"], "942100")
         self.assertEqual(resources[0]["rule"]["source"], "observed")

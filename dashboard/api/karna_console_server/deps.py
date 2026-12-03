@@ -65,8 +65,18 @@ class EventSource(Protocol):
     def for_principal(self, principal: Principal) -> EventSource:
         """The records `principal` may see at all (its tenant's, for instance)."""
 
-    def recent(self, scope: Scope) -> list[dict]:
-        """Newest records first, as many as the edition keeps at hand."""
+    def statistics(self, scope: Scope, start_ms: int, end_ms: int) -> dict:
+        """The dashboard's statistics over every record in scope from start_ms to
+        end_ms (24 hours), in the shape karna_console_core.stats.empty_statistics
+        describes. Computed where the records are: an aggregation query, not a
+        list of records sent back to the server. Records outside the scope must
+        not be counted in any number."""
+
+    def rule_actions(self, scope: Scope, service: str | None, since_ms: int | None,
+                     limit: int) -> tuple[int, list[dict]]:
+        """(records counted, the `limit` most frequent (rule, action) pairs among
+        recent records in scope, of `service` or of every service): {"rule_id",
+        "action", "hits", "message"}, for the assistant's rule_stats tool."""
 
     def query(self, scope: Scope, service: str | None, rule_id: str | None, client_ip: str | None,
               action: str | None, since_ms: int | None, path_contains: str | None, limit: int) -> list[dict]:
@@ -164,6 +174,7 @@ class Settings:
     crs_version: str = "4.x"
     max_events: int = 300            # events sent with the dashboard payload
     cache_ttl: float = 4.0           # seconds the dashboard payload is reused
+    statistics_ttl: float = 10.0     # seconds the 24-hour statistics are reused
     kong_inventory_ttl: float = 300.0
 
 

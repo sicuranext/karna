@@ -12,7 +12,6 @@ import json
 import re
 import time
 import uuid
-from collections import Counter
 from typing import Callable
 
 import httpx
@@ -51,7 +50,7 @@ class Assistant:
         self.deps = deps
         self.kong_for = kong_for          # the Kong client that serves a principal
         self.config = config
-        self.payload = payload            # build_payload(events, inventory, target)
+        self.payload = payload            # the dashboard payload a principal may see
         self.invalidate = invalidate      # drops the principal's dashboard payload and Kong inventory
 
     def store(self, principal: Principal):
@@ -79,8 +78,7 @@ class Assistant:
         # The context carries services, their configuration, rules and observed events.
         if not (self.allowed(principal, CONFIG_READ) and self.allowed(principal, EVENTS_READ)):
             raise HTTPException(status_code=403, detail=FORBIDDEN)
-        payload = self.payload(self.events(principal).recent(self.scope(principal)), await self.inventory(principal),
-                               self.kong_for(principal).target)
+        payload = await self.payload(principal)
         services = {item["id"]: item for item in payload["SERVICES"]}
         native = {f"native:{item['plugin_id']}:{item['index']}": item for item in payload["LOCAL_RULES"]}
         seclang = {f"seclang:{item['plugin_id']}:{item['index']}": item for item in payload["CUSTOM_SECRULES"]}
@@ -229,17 +227,9 @@ class Assistant:
                 raise ToolError("No stored event with this request_id.")
             return event
         if name == "rule_stats":
-            events = await asyncio.to_thread(self.events(principal).query, scope, args.get("service"), None, None, None,
-                                             _since_ms(args.get("since_minutes")), None, 5000)
-            counts, messages = Counter(), {}
-            for ev in events:
-                for m in ev.get("matches") or []:
-                    if isinstance(m, dict) and m.get("rule_id"):
-                        counts[(str(m["rule_id"]), str(m.get("action") or ""))] += 1
-                        messages.setdefault(str(m["rule_id"]), str(m.get("message") or "")[:120])
-            return {"events_scanned": len(events),
-                    "rules": [{"rule_id": rid, "action": action, "hits": n, "message": messages.get(rid, "")}
-                              for (rid, action), n in counts.most_common(40)]}
+            scanned, rules = await asyncio.to_thread(self.events(principal).rule_actions, scope, args.get("service"),
+                                                     _since_ms(args.get("since_minutes")), 40)
+            return {"events_scanned": scanned, "rules": rules}
         if name == "list_services":
             inventory = await self.inventory(principal)
             by_service = inventory.get("karna_by_service") or {}

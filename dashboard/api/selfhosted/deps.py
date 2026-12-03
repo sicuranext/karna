@@ -9,6 +9,7 @@ from typing import Callable
 
 from fastapi import HTTPException, Request
 
+from karna_console_core.stats import StatisticsBuilder, count_rule_actions
 from karna_console_server.authz import AllowAll
 from karna_console_server.deps import Deps, Principal, Scope, Settings
 from karna_console_server.skill import SkillDirectory
@@ -48,17 +49,22 @@ class SqliteEvents:
     `limit` records may come back) to keep the interface's promise."""
 
     SCOPED_QUERY_FACTOR = 10
-
-    def __init__(self, max_files: int):
-        self.max_files = max_files
+    RULE_ACTIONS_SCAN = 5000       # recent events the rule_stats tool counts
 
     def for_principal(self, principal: Principal) -> "SqliteEvents":
         return self       # one admin: every stored event
 
-    def recent(self, scope: Scope) -> list[dict]:
-        """Newest audit log v2 records first, from the SQLite store, capped."""
-        events = store.recent_events(self.max_files)
-        return events if scope is None else [ev for ev in events if _in_scope(ev, scope)]
+    def statistics(self, scope: Scope, start_ms: int, end_ms: int) -> dict:
+        """Every stored event of the window, read in batches and counted here."""
+        builder = StatisticsBuilder(start_ms, end_ms)
+        for ev in store.events_between(start_ms, end_ms):
+            if _in_scope(ev, scope):
+                builder.add(ev)
+        return builder.result()
+
+    def rule_actions(self, scope: Scope, service, since_ms, limit) -> tuple[int, list[dict]]:
+        events = self.query(scope, service, None, None, None, since_ms, None, self.RULE_ACTIONS_SCAN)
+        return count_rule_actions(events, limit)
 
     def query(self, scope: Scope, service, rule_id, client_ip, action, since_ms, path_contains,
               limit) -> list[dict]:
@@ -120,7 +126,7 @@ class Retention:
     def __init__(self, kong: KongConnections, auditlog_dir: str):
         self.kong = kong
         self.auditlog_dir = auditlog_dir
-        self.invalidate_dashboard: Callable[[], None] = lambda: None   # set once the console exists
+        self.invalidate_dashboard: Callable[..., None] = lambda events=False: None   # set once the console exists
 
     def describe(self) -> dict:
         st = store.stats()
@@ -138,7 +144,7 @@ class Retention:
         except (ValueError, TypeError) as e:
             raise HTTPException(status_code=422, detail=str(e) or "ttl_days must be an integer")
         removed = await asyncio.to_thread(store.cleanup_ttl)
-        self.invalidate_dashboard()
+        self.invalidate_dashboard(events=True)
         auth.append_change({"actor": actor, "action": "logs_ttl_update", "service": "—",
                             "before": {"ttl_days": before}, "after": {"ttl_days": days},
                             "detail": {"pruned": removed}})
@@ -153,7 +159,7 @@ def build_deps() -> tuple[Deps, KongConnections, Retention]:
         identity=BearerIdentity(),
         authz=AllowAll(),
         changes=FileChangeLog(),
-        events=SqliteEvents(int(os.getenv("KARNA_MAX_AUDIT_FILES", "3000"))),
+        events=SqliteEvents(),
         kong=kong,
         conversations=StoreConversations(),
         models=SavedProfiles(),

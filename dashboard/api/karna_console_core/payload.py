@@ -6,16 +6,18 @@ import json
 import re
 
 from .karna_config import CRS_FIX_IMPACT, DEFAULT_RULESETS, count_json_array, etag, public_service_config
-from .stats import aggregate, percentile
+from .stats import dashboard_sections, engine_info
 
 
-def build_payload(events: list[dict], kong: dict, *, crs_version: str, max_events: int,
+def build_payload(events: list[dict], statistics: dict, kong: dict, *, start_ms: int, crs_version: str,
                   log_store: dict, log_sources: list[dict], connection: dict | None) -> dict:
-    """`log_store` and `log_sources` describe where events come from;
-    `connection` is the public view of the Kong connection, or None."""
-    agg = aggregate(events, crs_version, max_events)
-    per_service = agg.pop("per_service")
-    rule_hits_by_service = agg.pop("rule_hits_by_service")
+    """`events` are the newest events, newest first, as the Events page lists
+    them; `statistics` is EventSource.statistics over the window at `start_ms`
+    (see stats.py). `log_store` and `log_sources` describe where events come
+    from; `connection` is the public view of the Kong connection, or None."""
+    agg = dashboard_sections(statistics, start_ms)
+    per_service = {s["service_id"]: s for s in statistics["services"]}
+    rule_hits_by_service = {(h["service_id"], h["rule_id"]): h["hits"] for h in statistics["rule_hits_by_service"]}
 
     services = []
     overrides_action = []
@@ -41,8 +43,8 @@ def build_payload(events: list[dict], kong: dict, *, crs_version: str, max_event
         proto = s.get("protocol") or "http"
         sport = s.get("port") or (443 if proto == "https" else 80)
         upstream_url = f"{proto}://{s.get('host') or ''}:{sport}{s.get('path') or ''}"
-        ps = per_service.get(s.get("name") or "—", {"req": 0, "blk": 0, "lat": []})
-        block_rate = round((ps["blk"] / ps["req"] * 100), 1) if ps["req"] else 0.0
+        ps = per_service.get(sid, {"requests": 0, "blocked": 0, "latency_p95": 0.0})
+        block_rate = round((ps["blocked"] / ps["requests"] * 100), 1) if ps["requests"] else 0.0
         plugin_id = kong.get("karna_plugin_id_by_service", {}).get(sid)
         inventory = kong.get("crs_inventory_by_plugin", {}).get(plugin_id, {})
         available_plugins = inventory.get("plugins") if isinstance(inventory.get("plugins"), list) else []
@@ -69,8 +71,8 @@ def build_payload(events: list[dict], kong: dict, *, crs_version: str, max_event
                 "crs_plugins_available": available_plugins,
             },
             "observed": {
-                "reqs_24h": ps["req"], "block_rate": block_rate,
-                "latency_p95_ms": percentile(ps["lat"], 95),
+                "reqs_24h": ps["requests"], "block_rate": block_rate,
+                "latency_p95_ms": ps["latency_p95"],
                 "status": "tuning" if block_rate > 4 else "healthy",
             },
         })
@@ -117,7 +119,7 @@ def build_payload(events: list[dict], kong: dict, *, crs_version: str, max_event
                                     "plugin_id": pid, "index": i, "etag": etag(raw), "rule": rule,
                                     "phase": rule.get("phase", "access"), "message": rule.get("message", ""),
                                     "action_kind": kind,
-                                    "hits": rule_hits_by_service[(sname, str(rule.get("id", "—")))]})
+                                    "hits": rule_hits_by_service.get((sid, str(rule.get("id", "—"))), 0)})
             except (ValueError, TypeError):
                 continue
         for i, raw in enumerate(cfg.get("custom_secrules") or []):
@@ -126,7 +128,7 @@ def build_payload(events: list[dict], kong: dict, *, crs_version: str, max_event
             rule_id = match.group(1) if match else f"{sname}:{i}"
             custom_secrules.append({"id": rule_id, "service": sname,
                                     "plugin_id": pid, "index": i, "etag": etag(raw), "text": text,
-                                    "hits": rule_hits_by_service[(sname, rule_id)]})
+                                    "hits": rule_hits_by_service.get((sid, rule_id), 0)})
         available_by_name = {
             item.get("name"): item for item in available_plugins
             if isinstance(item, dict) and isinstance(item.get("name"), str)
@@ -143,13 +145,13 @@ def build_payload(events: list[dict], kong: dict, *, crs_version: str, max_event
                 plugin_summary["services"].append(sname)
 
     return {
-        "ENGINE": agg["engine"],
+        "ENGINE": engine_info(events, crs_version),
         "TRAFFIC": agg["traffic"],
         "CATEGORY_COUNTS": agg["category_counts"],
         "TOP_RULES": agg["top_rules"],
         "RULE_ACTIVITY": agg["rule_activity"],
         "SERVICES": services,
-        "EVENTS": agg["events"],
+        "EVENTS": events,
         "RULE_ACTION_OVERRIDES": overrides_action,
         "RULE_RESPONSE_OVERRIDES": overrides_response,
         "CRS_RULESETS": rulesets,
