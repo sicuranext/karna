@@ -71,5 +71,5 @@ Send the demo service an attack and watch it in the console (Events):
 
 Logs:    docker compose logs -f
 Stop:    docker compose down        (add -v to also delete all data)
-Docs:    dashboard/README.md
+Docs:    console/README.md
 MSG

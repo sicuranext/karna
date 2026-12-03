@@ -202,17 +202,26 @@ all guarded — when no sibling plugin sets them, Karna works fine in isolation.
 - **Karna rules writing into `kong.ctx.shared`** — the rule action `set_variable` with `type: "shared"` writes a value (literal or `%{...}`-resolved template string) into `kong.ctx.shared[<name>]`, where sibling Kong plugins downstream can read it. This is how a Karna detection (e.g. "this looks like a trusted internal request") can switch off another plugin's behaviour without that plugin knowing about Karna. The mirror action `type: "plugin"` writes into `kong.ctx.plugin[<name>]` (Karna-private). Implementation: `ka_engine.lua:apply_set_variable` (unit-tested in `ka-unittest/set_variable_action.lua`).
 
 ## Karna Console and quickstart
-- `dashboard/` — the Karna Console: `web/` (React + Vite, nginx-unprivileged
-  image, strict CSP) and `api/` (FastAPI, stdlib SQLite event store). It ingests
-  the audit-log JSONL files (and deletes each closed file once stored), reads
-  and writes Kong through the Admin API, and has an optional AI assistant whose
-  writes wait for the admin's authorization (`app.py:_review_write`; raw
-  `kong_request` writes are risky by default, `_kong_write_review`). What reaches
-  the AI provider goes through `assistant_tools.redact` (name patterns, header
-  strings, URI / body parameters, sensitive `matched_parts`); `/config` is never
-  read. Details and security model in `dashboard/README.md`. Backend tests:
-  `cd dashboard/api && KARNA_DASH_DATA=$(mktemp -d) python3 -m unittest discover -p "test_*.py"`;
-  frontend: `npm run lint && npm run build` in `dashboard/web`.
+- `console/` — the Karna Console, as packages plus the self-hosted edition:
+  `packages/core` (`karna_console_core`, pure logic, no framework or I/O),
+  `packages/server` (`karna_console_server`: `create_app(deps)`, the shared
+  routes, the interfaces in `deps.py`, a testing kit in `testing/`),
+  `packages/ui` (`@sicuranext/karna-console-ui`: `createConsole(edition)`, the
+  registries and the shared views), and `selfhosted/api` + `selfhosted/web`
+  (the admin account, SQLite event store fed from the audit-log JSONL files,
+  saved Kong connections, AI profiles). The assistant's writes wait for the
+  admin's authorization (`karna_console_server/assistant.py`, `review_write`;
+  raw `kong_request` writes are risky by default,
+  `karna_console_core/review.py:kong_write_review`). What reaches the AI provider
+  goes through `karna_console_core/assistant_tools.redact`; `/config` is never
+  read. Details, security model and test commands in `console/README.md`; the
+  packages' version line and changes in `console/CHANGELOG.md` (a `console-v*`
+  tag publishes them). Python tests need `selfhosted/api/requirements.txt` and
+  `PYTHONPATH` on the packages (the HTTP contract test skips on other framework
+  versions); after an intended API change, `python3 contract/scenario.py --update`
+  and review the golden file's diff. Web: `npm ci && npm run lint && npm test &&
+  npm run build` in `console/`. The compose services keep their names
+  (`dashboard-api`, `dashboard-web`) so existing installs update in place.
 - `compose.yaml` + `quickstart.sh` + `docker/quickstart/` — local trial stack
   (Kong + Karna + console + demo upstream). Separate networks per pair of
   services; the Admin API is bound by `kong-start.sh` to Kong's address on the

@@ -1,0 +1,41 @@
+{
+  "name": "@sicuranext/karna-console-ui",
+  "version": "0.1.0",
+  "description": "Karna Console UI shared by every edition: createConsole, the registries, the shared views and the data layer.",
+  "license": "Elastic-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sicuranext/karna.git",
+    "directory": "console/packages/ui"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    "./*": "./src/*"
+  },
+  "scripts": {
+    "test": "node --test 'src/**/*.test.js'"
+  },
+  "peerDependencies": {
+    "@codemirror/autocomplete": "^6.20.3",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/language": "^6.12.3",
+    "@codemirror/lint": "^6.9.7",
+    "@codemirror/state": "^6.6.0",
+    "@codemirror/view": "^6.43.1",
+    "codemirror": "^6.0.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "three": "^0.180.0"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  }
+}

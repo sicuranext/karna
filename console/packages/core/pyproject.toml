@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "karna-console-core"
+version = "0.1.0"
+description = "Karna Console: the pure logic shared by every edition (audit log model, statistics, Karna configuration, change review, assistant tools)."
+readme = "README.md"
+license = "Elastic-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.28,<1"]
+
+[project.urls]
+Source = "https://github.com/sicuranext/karna/tree/main/console"
+
+[tool.setuptools]
+packages = ["karna_console_core"]

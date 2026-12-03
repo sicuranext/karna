@@ -11,7 +11,7 @@
 #
 # Ports can be changed with KARNA_PROXY_PORT and KARNA_CONSOLE_PORT. Both are
 # published on 127.0.0.1 only; KARNA_PROXY_BIND=0.0.0.0 opens the proxy to the
-# network (see "Exposing the console" in dashboard/README.md for the console).
+# network (see "Exposing the console" in console/README.md for the console).
 #
 # Each container only sees what it talks to: the demo upstream reaches Kong's
 # proxy and nothing else, Postgres and Redis are reachable from Kong only, and
@@ -141,7 +141,8 @@ services:
 
   dashboard-api:
     build:
-      context: dashboard/api
+      context: console
+      dockerfile: selfhosted/api/Dockerfile
       additional_contexts:
         skills: .claude/skills/karna
     image: karna-console-api:latest
@@ -156,7 +157,7 @@ services:
       KARNA_DASH_DATA: /data
       # Keep in step with CRS_VERSION in docker/Dockerfile.
       KARNA_CRS_VERSION: "4.28.0"
-      # Optional, see dashboard/README.md. Empty = generated on first start.
+      # Optional, see console/README.md. Empty = generated on first start.
       KARNA_DASH_SETUP_TOKEN: ${KARNA_DASH_SETUP_TOKEN:-}
       KARNA_DASH_CREDENTIAL_KEY: ${KARNA_DASH_CREDENTIAL_KEY:-}
     extra_hosts:
@@ -178,7 +179,8 @@ services:
 
   dashboard-web:
     build:
-      context: dashboard/web
+      context: console
+      dockerfile: selfhosted/web/Dockerfile
       args:
         VITE_DATA_MODE: live
     image: karna-console-web:latest
@@ -186,7 +188,7 @@ services:
       - dashboard-api
     ports:
       # Loopback only. To reach it from another machine read "Exposing the
-      # console" in dashboard/README.md (Docker publishing bypasses ufw).
+      # console" in console/README.md (Docker publishing bypasses ufw).
       - "127.0.0.1:${KARNA_CONSOLE_PORT:-9080}:8080"
     networks: [console]
     # nginx writes its pid and temp files under /tmp only.
