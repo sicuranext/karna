@@ -152,6 +152,7 @@ API container (`dashboard-api`):
 | `KARNA_DASH_MAX_EVENTS` | `1000000` | Ceiling of stored events; the oldest are dropped first. |
 | `KARNA_INGEST_INTERVAL` | `5` | Seconds between audit log scans. |
 | `KARNA_KONG_INVENTORY_TTL` | `300` | Seconds the Kong services/routes/plugins inventory is cached. |
+| `KARNA_STATS_TTL` | `10` | Seconds the 24-hour statistics are reused; refreshing the Kong inventory recomputes them. |
 | `KARNA_MAX_EVENTS` | `300` | Recent events listed on the Events page. |
 | `KARNA_CRS_VERSION` | `4.x` | CoreRuleSet version shown in the console. |
 
@@ -261,7 +262,8 @@ numbers, latency; the shape is in `karna_console_core/stats.py`), and `query`
 returns one page of events. The self-hosted store computes the statistics by
 reading the window in batches; a store with aggregations (such as
 Elasticsearch) can answer with one aggregation query. The server reuses the
-statistics for 10 seconds per event source and scope and computes them once
+statistics per event source and scope (`KARNA_STATS_TTL`, 10 seconds by
+default; refreshing the Kong inventory recomputes them) and computes them once
 when several requests arrive together. Audit records hold attacker-controlled
 values, so every field is type-checked before it is counted and the distinct
 IPs kept per rule are bounded. The self-hosted admin may do everything; `test_authz.py` covers the

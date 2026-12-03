@@ -34,12 +34,12 @@ class Console:
 
     def __init__(self, deps: Deps):
         self.deps = deps
-        # The Kong client of the edition's default target; other targets (one per
+        # The Kong client of the edition's default access; other accesses (one per
         # tenant, in an edition that has tenants) get their own, see kong_for.
         self.kong = KongAdmin(deps.kong, deps.settings.kong_inventory_ttl)
-        # Caches are keyed by the objects themselves (a target, a Kong client, an
+        # Caches are keyed by the objects themselves (a Kong access, a Kong client, an
         # event source), which keeps them alive: an id() could be reused.
-        self.kong_clients: dict = {}        # KongTarget -> KongAdmin
+        self.kong_clients: dict = {}        # KongAccess -> KongAdmin
         self.dashboard_cache: dict = {}     # (KongAdmin, event source, scope) -> {"ts", "value"}
         self.statistics_cache: dict = {}    # (event source, scope) -> {"ts", "value": (start_ms, statistics)}
         self.cache_locks: dict = {}         # one computation at a time per cache key
@@ -51,12 +51,12 @@ class Console:
                                    lambda principal: self.invalidate(principal))
 
     def kong_for(self, principal: Principal) -> KongAdmin:
-        target = self.deps.kong.for_principal(principal)
-        if target is self.deps.kong:
+        access = self.deps.kong.for_principal(principal)
+        if access is self.deps.kong:
             return self.kong
-        client = self.kong_clients.get(target)
+        client = self.kong_clients.get(access)
         if client is None:
-            client = self.kong_clients[target] = KongAdmin(target, self.deps.settings.kong_inventory_ttl)
+            client = self.kong_clients[access] = KongAdmin(access, self.deps.settings.kong_inventory_ttl)
         return client
 
     def scope(self, principal: Principal):
@@ -86,7 +86,7 @@ class Console:
 
     def invalidate(self, principal: Principal | None = None) -> None:
         """After a change to Kong: drop the dashboard payloads and the Kong inventory
-        (of the principal's target, or of every target)."""
+        (of the principal's Kong access, or of every one)."""
         self.invalidate_dashboard()
         if principal is None:
             self.kong.invalidate()
@@ -95,14 +95,14 @@ class Console:
         else:
             self.kong_for(principal).invalidate()
 
-    def payload(self, events: list[dict], statistics: dict, inventory: dict, start_ms: int, target=None) -> dict:
-        """The dashboard payload from its parts. `target` is the Kong target the
+    def payload(self, events: list[dict], statistics: dict, inventory: dict, start_ms: int, access=None) -> dict:
+        """The dashboard payload from its parts. `access` is the Kong access the
         inventory came from (default: the edition's): it decides what the browser
         sees of the connection."""
         settings = self.deps.settings
         log_store, log_sources = self.deps.events.describe()
         connection = inventory.get("connection")
-        public = ((target or self.deps.kong).public(connection)
+        public = ((access or self.deps.kong).public(connection)
                   if isinstance(connection, dict) and connection.get("id") else None)
         return build_payload(events, statistics, inventory, start_ms=start_ms, crs_version=settings.crs_version,
                              log_store=log_store, log_sources=log_sources, connection=public)
@@ -122,7 +122,7 @@ class Console:
         events = await asyncio.to_thread(source.query, scope, None, None, None, None, None, None,
                                          self.deps.settings.max_events)
         inventory = scoped_inventory(await kong.inventory(), scope)
-        return self.payload(events, statistics, inventory, start_ms, kong.target)
+        return self.payload(events, statistics, inventory, start_ms, kong.access)
 
     async def cached_payload(self, principal: Principal) -> dict:
         """payload_for, reused for Settings.cache_ttl by every principal with the
@@ -140,7 +140,7 @@ class Console:
         """Force a complete inventory refresh after out-of-band Kong changes."""
         require(self.deps.authz, principal, CONFIG_READ)
         kong = scoped_inventory(await self.kong_for(principal).inventory(force=True), self.scope(principal))
-        self.invalidate_dashboard()
+        self.invalidate_dashboard(events=True)     # the statistics too: the user asked for fresh numbers
         protected = len(kong.get("karna_by_service", {}))
         services = len(kong.get("services", []))
         self.deps.changes.append(principal, {"actor": principal.id, "action": "kong_inventory_refresh", "service": "—",

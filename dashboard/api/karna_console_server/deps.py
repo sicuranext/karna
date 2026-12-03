@@ -89,12 +89,17 @@ class EventSource(Protocol):
         """(LOG_STORE, LOG_SOURCES) for the dashboard payload."""
 
 
-class KongTarget(Protocol):
-    """Where the Kong Admin API (or an API compatible with it) is."""
+class KongAccess(Protocol):
+    """How the console reaches Kong: the URL of the Kong Admin API, or of an
+    API compatible with it, and the headers (credentials) to send. Which Kong
+    is the edition's business: a self-hosted operator picks it, an edition
+    with tenants uses its own and reaches each tenant's part of it."""
 
-    def for_principal(self, principal: Principal) -> KongTarget:
-        """The target that serves `principal`. Return the same object for the same
-        tenant: the server keeps one inventory cache per target object."""
+    def for_principal(self, principal: Principal) -> KongAccess:
+        """The access to use for requests made on behalf of `principal`: the same
+        object for every principal of one tenant (the server keeps one Kong
+        inventory cache per access object), a different one for another tenant
+        whose requests see different services."""
 
     def connection(self) -> dict:
         """The active connection record; it must carry an "id"."""
@@ -174,7 +179,9 @@ class Settings:
     crs_version: str = "4.x"
     max_events: int = 300            # events sent with the dashboard payload
     cache_ttl: float = 4.0           # seconds the dashboard payload is reused
-    statistics_ttl: float = 10.0     # seconds the 24-hour statistics are reused
+    statistics_ttl: float = 10.0     # seconds the 24-hour statistics are reused; an edition whose
+                                     # statistics are expensive can raise it (an inventory refresh
+                                     # recomputes them)
     kong_inventory_ttl: float = 300.0
 
 
@@ -184,7 +191,7 @@ class Deps:
     authz: Authz
     changes: ChangeLog
     events: EventSource
-    kong: KongTarget
+    kong: KongAccess
     conversations: Conversations
     models: ModelProfiles
     skill: Skill

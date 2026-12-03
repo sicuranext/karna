@@ -1,6 +1,6 @@
 """The console's Kong Admin API client: the cached inventory of services,
 routes and Karna plugins, and the calls the routers make. Where Kong is and
-which headers it gets come from the edition's KongTarget."""
+which headers it gets come from the edition's KongAccess."""
 from __future__ import annotations
 
 import asyncio
@@ -13,7 +13,7 @@ from fastapi import HTTPException
 
 from karna_console_core import egress
 
-from .deps import KongTarget
+from .deps import KongAccess
 
 PLUGIN_NOT_FOUND = "Karna plugin not found"
 
@@ -75,20 +75,20 @@ def crs_inventory_groups(plugins: list[dict]) -> dict[str, list[dict]]:
 
 
 class KongAdmin:
-    def __init__(self, target: KongTarget, inventory_ttl: float = 300.0):
-        self.target = target
+    def __init__(self, access: KongAccess, inventory_ttl: float = 300.0):
+        self.access = access
         self.inventory_ttl = max(1.0, inventory_ttl)
         self.cache: dict = {"ts": 0.0, "key": None, "data": None, "task": None, "generation": 0}
         self.lock = asyncio.Lock()
 
     def url(self) -> str:
-        return self.target.url()
+        return self.access.url()
 
     def headers(self, connection: dict | None = None) -> dict:
-        return self.target.headers(connection)
+        return self.access.headers(connection)
 
     def client(self, timeout: float) -> httpx.AsyncClient:
-        """A guarded client with the active target's headers."""
+        """A guarded client with the access's headers."""
         return egress.client(timeout=timeout, headers=self.headers())
 
     # ---- inventory ----
@@ -98,7 +98,7 @@ class KongAdmin:
             "karna_by_service": {},
             "routes_by_service": defaultdict(list),
             "crs_inventory_by_plugin": {},
-            "connection": self.target.connection(),
+            "connection": self.access.connection(),
             "connected": False,
         }
 
@@ -161,7 +161,7 @@ class KongAdmin:
                 return self.cache["data"]
             generation = self.cache["generation"]
             data = await self.load_inventory()
-            # Do not publish a response under a different target if the active
+            # Do not publish a response under a different URL if the active
             # connection or plugin configuration changed while it was in flight.
             if key == self.url() and generation == self.cache["generation"]:
                 self.cache.update({"ts": time.monotonic(), "key": key, "data": data})

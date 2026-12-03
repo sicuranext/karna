@@ -1,6 +1,6 @@
 """Kong connections of the self-hosted console: the saved Admin API endpoints,
 which one is active, and the Admin API token, which is bound to one origin
-chosen by the operator. `KongConnections` is the KongTarget the shared server
+chosen by the operator. `KongConnections` is the KongAccess the shared server
 uses."""
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ class KongConnections:
             _KONG_ACTIVE_KEY: active_id,
         })
 
-    # ---- KongTarget ----
+    # ---- KongAccess ----
     def for_principal(self, principal) -> "KongConnections":
         return self       # one admin, one active connection
 

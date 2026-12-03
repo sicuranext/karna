@@ -168,6 +168,7 @@ def build_deps() -> tuple[Deps, KongConnections, Retention]:
             crs_version=os.getenv("KARNA_CRS_VERSION", "4.x"),
             max_events=int(os.getenv("KARNA_MAX_EVENTS", "300")),
             cache_ttl=float(os.getenv("KARNA_CACHE_TTL", "4")),
+            statistics_ttl=float(os.getenv("KARNA_STATS_TTL", "10")),
             kong_inventory_ttl=float(os.getenv("KARNA_KONG_INVENTORY_TTL", "300")),
         ),
         console_settings=retention,

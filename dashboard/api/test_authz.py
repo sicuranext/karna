@@ -88,7 +88,7 @@ class MemoryEvents:
         return {"engine": "memory"}, []
 
 
-class FakeKongTarget:
+class FakeKongAccess:
     def __init__(self, url):
         self._url = url
 
@@ -159,7 +159,7 @@ class AuthzTests(unittest.TestCase):
         self.changes = MemoryChanges()
         deps = Deps(identity=HeaderIdentity(), authz=TableAuthz(USERS), changes=self.changes,
                     events=MemoryEvents([event("shop-1", SHOP, "shop"), event("api-1", API, "api")]),
-                    kong=FakeKongTarget(self.kong.url), conversations=NoConversations(), models=NoModels(),
+                    kong=FakeKongAccess(self.kong.url), conversations=NoConversations(), models=NoModels(),
                     skill=NoSkill(), settings=Settings())
         self.app = create_app(deps)
         self.console = self.app.state.console
@@ -342,7 +342,7 @@ class TenantCacheTests(unittest.TestCase):
         self.events = TenantEvents()
         users = {"t1-owner": (ALL, None), "t2-owner": (ALL, None)}
         deps = Deps(identity=HeaderIdentity(), authz=TableAuthz(users), changes=MemoryChanges(), events=self.events,
-                    kong=FakeKongTarget(self.kong.url), conversations=NoConversations(), models=NoModels(),
+                    kong=FakeKongAccess(self.kong.url), conversations=NoConversations(), models=NoModels(),
                     skill=NoSkill(), settings=Settings())
         self.app = create_app(deps)
         self.console = self.app.state.console
@@ -357,6 +357,17 @@ class TenantCacheTests(unittest.TestCase):
         two = self.client.get("/api/dashboard", headers={"x-test-user": "t2-owner"}).json()
         self.assertEqual([e["request_id"] for e in one["EVENTS"]], ["t1-ev"])
         self.assertEqual([e["request_id"] for e in two["EVENTS"]], ["t2-ev"])
+
+    def test_long_statistics_cache_is_dropped_by_an_inventory_refresh(self):
+        self.console.deps.settings = Settings(statistics_ttl=3600)
+        principal = Principal("t1-owner", "T1")
+        asyncio.run(self.console.cached_payload(principal))
+        self.console.invalidate_dashboard()                  # a config change: statistics stay cached
+        asyncio.run(self.console.cached_payload(principal))
+        self.assertEqual(self.events.sources["t1"].statistics_calls, 1)
+        asyncio.run(self.console.refresh_inventory(principal))
+        asyncio.run(self.console.cached_payload(principal))
+        self.assertEqual(self.events.sources["t1"].statistics_calls, 2)
 
     def test_concurrent_requests_compute_the_statistics_once(self):
         principal = Principal("t1-owner", "T1")
