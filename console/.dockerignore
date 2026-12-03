@@ -1,0 +1,17 @@
+# Build context of both console images is console/: keep it small and free of
+# local state.
+**/node_modules
+**/dist
+**/dist-demo
+**/__pycache__
+**/*.pyc
+**/.venv
+**/.pytest_cache
+.git
+**/*.egg-info
+**/build
+**/.env
+**/.env.*
+**/*.local
+# The testing kit (fakes, an identity taken from a header) never goes into an image.
+packages/server/karna_console_server/testing

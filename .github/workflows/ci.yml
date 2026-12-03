@@ -140,6 +140,53 @@ jobs:
       - name: RE2 gate on high-entropy input (needs LuaJIT + libka_re2.so + CRS, SKIP here)
         run: lua ka-unittest/re2_gate_entropy.lua
 
+  console-api:
+    name: Console API tests (core, server, self-hosted)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+      - name: Install the pinned dependencies (hash-checked)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes --no-deps -r console/selfhosted/api/requirements.txt
+      - name: karna-console-core
+        working-directory: console/packages/core
+        run: PYTHONPATH=.:../server ../../../.venv/bin/python -m unittest discover -s tests
+      - name: karna-console-server
+        working-directory: console/packages/server
+        run: PYTHONPATH=../core:. ../../../.venv/bin/python -m unittest discover -s tests
+      - name: Self-hosted edition, HTTP contract included
+        working-directory: console/selfhosted/api
+        run: |
+          KARNA_DASH_DATA="$(mktemp -d)" PYTHONPATH=../../packages/core:../../packages/server \
+            ../../../.venv/bin/python -m unittest discover -p "test_*.py"
+      - name: The packages build
+        run: |
+          .venv/bin/pip install --require-hashes --no-deps -r console/packages/build-requirements.txt
+          for p in core server; do
+            .venv/bin/pip wheel --no-deps --no-build-isolation -w dist console/packages/$p
+          done
+          ls dist
+
+  console-web:
+    name: Console web (lint, tests, builds)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:demo
+
   leak-audit:
     name: Anti-leak audit (internal naming)
     runs-on: ubuntu-latest
@@ -155,8 +202,8 @@ jobs:
           # are the only legitimate sicuranext.* references. The
           # workflow itself is excluded — it references these tokens as
           # part of its own scanning regex and would trip on itself.
-          PATHS="kong/ docker/ README.md crs-regression-test/ ka-unittest/ dashboard/ compose.yaml quickstart.sh"
-          INCLUDE="--include=*.lua --include=*.md --include=*.sh --include=*.py --include=*.js --include=*.jsx --include=*.yml --include=*.yaml --include=*.conf --include=*.html --include=*.css"
+          PATHS="kong/ docker/ README.md crs-regression-test/ ka-unittest/ console/ compose.yaml quickstart.sh"
+          INCLUDE="--include=*.lua --include=*.md --include=*.sh --include=*.py --include=*.js --include=*.jsx --include=*.yml --include=*.yaml --include=*.conf --include=*.html --include=*.css --include=*.json --include=*.toml --exclude-dir=node_modules"
           if grep -rni 'octofence\|kong-armor\|waap-private\|\.claude/plans' $PATHS $INCLUDE \
               2>/dev/null; then
             echo "::error::internal naming leak found"
@@ -169,13 +216,17 @@ jobs:
           #  - "SicuraNext s.r.l" — Elastic License 2.0 attribution / licensor
           #  - karna@sicuranext.com — public project contact / commercial-license email
           #  - karna.sicuranext.com — the project's public site and docs
+          #  - @sicuranext/karna-console-ui — this repo's console UI package
+          #    (GitHub Packages requires the organization as the npm scope);
+          #    only the name itself is removed, the rest of its line is checked
           #  - the console's "By SicuraNext" signature (brand.jsx, its mark image)
-          #    and the trademark note in dashboard/README.md
+          #    and the trademark note in console/README.md
           if grep -rni 'sicuranext' $PATHS $INCLUDE \
               2>/dev/null \
+              | sed 's#@sicuranext/karna-console-ui##g' | grep -i 'sicuranext' \
               | grep -v 'blog\.sicuranext\.com\|github\.com/sicuranext/karna\|SicuraNext s\.r\.l\|karna@sicuranext\.com\|karna\.sicuranext\.com' \
-              | grep -v '^dashboard/web/src/components/brand\.jsx:.*\(sicuranextMark\|sicuranext-mark\|"By SicuraNext"\|alt="SicuraNext"\)' \
-              | grep -v '^dashboard/README\.md:.*SicuraNext and the SicuraNext logo'; then
+              | grep -v '^console/packages/ui/src/components/brand\.jsx:.*\(sicuranextMark\|sicuranext-mark\|"By SicuraNext"\|alt="SicuraNext"\)' \
+              | grep -v '^console/README\.md:.*SicuraNext and the SicuraNext logo'; then
             echo "::error::unexpected sicuranext reference in code"
             fail=1
           fi

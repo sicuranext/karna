@@ -1,0 +1,24 @@
+{
+  "name": "karna-console",
+  "private": true,
+  "type": "module",
+  "description": "Karna Console: the shared UI package and the self-hosted web app, as npm workspaces.",
+  "workspaces": [
+    "packages/ui",
+    "selfhosted/web"
+  ],
+  "scripts": {
+    "lint": "eslint packages/ui/src selfhosted/web/src",
+    "test": "npm test -w packages/ui",
+    "build": "npm run build -w selfhosted/web",
+    "build:demo": "npm run build:demo -w selfhosted/web",
+    "dev": "npm run dev -w selfhosted/web",
+    "dev:demo": "npm run dev:demo -w selfhosted/web",
+    "audit": "npm audit --omit=dev"
+  },
+  "devDependencies": {
+    "eslint": "^9.17.0",
+    "eslint-plugin-react": "^7.37.3",
+    "eslint-plugin-react-hooks": "^5.1.0"
+  }
+}

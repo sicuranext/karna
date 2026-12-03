@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "karna-console-server"
+version = "0.1.0"
+description = "Karna Console: the FastAPI app shared by every edition, built with create_app(deps), and the interfaces an edition implements."
+readme = "README.md"
+license = "Elastic-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+  "karna-console-core==0.1.0",
+  "fastapi>=0.139,<1",
+  "starlette>=1.3,<2",
+  "httpx>=0.28,<1",
+]
+
+[project.urls]
+Source = "https://github.com/sicuranext/karna/tree/main/console"
+
+[tool.setuptools]
+packages = ["karna_console_server", "karna_console_server.testing"]

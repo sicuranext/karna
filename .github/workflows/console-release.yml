@@ -1,0 +1,106 @@
+name: Console release
+
+# A console-v<version> tag publishes the console packages at that version:
+# the Python wheels (karna-console-core, karna-console-server) as assets of
+# the GitHub release, and the UI (@sicuranext/karna-console-ui) to GitHub
+# Packages. The versions in the packages must equal the tag's, and the tagged
+# commit must be on main.
+#
+# Two jobs. `build` installs dependencies, runs the tests and builds the
+# packages with a read-only token. `publish` holds the write permissions and
+# runs no third-party code: it only uploads what `build` produced.
+on:
+  push:
+    tags: ["console-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: console-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Check, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 22
+      - name: The tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$GITHUB_REF_NAME does not point to a commit on main"; exit 1; }
+      - name: The packages carry the tag's version
+        run: |
+          version="${GITHUB_REF_NAME#console-v}"
+          for f in console/packages/core/pyproject.toml console/packages/server/pyproject.toml; do
+            grep -Fqx "version = \"$version\"" "$f" || { echo "::error::$f is not at $version"; exit 1; }
+          done
+          grep -Fq "\"karna-console-core==$version\"" console/packages/server/pyproject.toml \
+            || { echo "::error::karna-console-server does not require karna-console-core==$version"; exit 1; }
+          test "$(node -p "require('./console/packages/ui/package.json').version")" = "$version" \
+            || { echo "::error::the UI package is not at $version"; exit 1; }
+      - name: Test
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes --no-deps -r console/selfhosted/api/requirements.txt
+          (cd console/packages/core && PYTHONPATH=.:../server ../../../.venv/bin/python -m unittest discover -s tests)
+          (cd console/packages/server && PYTHONPATH=../core:. ../../../.venv/bin/python -m unittest discover -s tests)
+          (cd console/selfhosted/api && KARNA_DASH_DATA="$(mktemp -d)" PYTHONPATH=../../packages/core:../../packages/server \
+            ../../../.venv/bin/python -m unittest discover -p "test_*.py")
+          (cd console && npm ci --no-audit --no-fund && npm run lint && npm test && npm run build)
+      - name: Build the packages
+        run: |
+          .venv/bin/pip install --require-hashes --no-deps -r console/packages/build-requirements.txt
+          for p in core server; do
+            .venv/bin/pip wheel --no-deps --no-build-isolation -w dist console/packages/$p
+          done
+          (cd dist && sha256sum *.whl > SHA256SUMS)
+          (cd console && npm pack -w packages/ui --pack-destination ../dist)
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: console-packages
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # create the release and attach the wheels
+      packages: write   # publish the UI package
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: console-packages
+          path: dist
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: "@sicuranext"
+      - name: Publish the UI package
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: npm publish --ignore-scripts dist/sicuranext-karna-console-ui-*.tgz
+      - name: Create the release with the wheels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.whl dist/SHA256SUMS \
+            --verify-tag \
+            --title "Karna Console ${GITHUB_REF_NAME#console-v}" \
+            --notes "Karna Console packages. Changes: console/CHANGELOG.md."
