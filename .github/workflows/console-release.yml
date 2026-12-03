@@ -94,7 +94,8 @@ jobs:
       - name: Publish the UI package
         env:
           NODE_AUTH_TOKEN: ${{ github.token }}
-        run: npm publish --ignore-scripts dist/sicuranext-karna-console-ui-*.tgz
+        # ./ makes npm read a local file; "dist/<name>.tgz" would be taken as a GitHub repo
+        run: npm publish --ignore-scripts ./dist/sicuranext-karna-console-ui-*.tgz
       - name: Create the release with the wheels
         env:
           GH_TOKEN: ${{ github.token }}
