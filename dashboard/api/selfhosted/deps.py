@@ -9,7 +9,8 @@ from typing import Callable
 
 from fastapi import HTTPException, Request
 
-from karna_console_server.deps import Deps, Settings
+from karna_console_server.authz import AllowAll
+from karna_console_server.deps import Deps, Principal, Scope, Settings
 from karna_console_server.skill import SkillDirectory
 
 from . import ai_profiles, auth, store
@@ -17,35 +18,59 @@ from .connections import KongConnections
 
 
 class BearerIdentity:
-    def principal(self, request: Request) -> str | None:
+    """The one admin, signed in with the bearer token auth.py issues. The
+    principal's id is the admin's email, as the change log has always recorded."""
+
+    def principal(self, request: Request) -> Principal | None:
         authorization = request.headers.get("authorization")
         token = None
         if authorization and authorization.lower().startswith("bearer "):
             token = authorization[7:].strip()
-        return auth.verify_token(token)
+        email = auth.verify_token(token)
+        return Principal(id=email, name=email) if email else None
 
 
 class FileChangeLog:
-    def append(self, entry: dict) -> None:
+    def append(self, principal: Principal, entry: dict) -> None:
         auth.append_change(entry)
 
-    def read(self, limit: int) -> list[dict]:
+    def read(self, principal: Principal, limit: int) -> list[dict]:
         return auth.read_changes(limit)
 
 
+def _in_scope(event: dict, scope: Scope) -> bool:
+    return scope is None or ((event.get("service") or {}).get("id") in scope)
+
+
 class SqliteEvents:
+    """The local event store. The admin sees every service, so the scope is
+    always None here; a narrower one is applied after the query (fewer than
+    `limit` records may come back) to keep the interface's promise."""
+
+    SCOPED_QUERY_FACTOR = 10
+
     def __init__(self, max_files: int):
         self.max_files = max_files
 
-    def recent(self) -> list[dict]:
+    def for_principal(self, principal: Principal) -> "SqliteEvents":
+        return self       # one admin: every stored event
+
+    def recent(self, scope: Scope) -> list[dict]:
         """Newest audit log v2 records first, from the SQLite store, capped."""
-        return store.recent_events(self.max_files)
+        events = store.recent_events(self.max_files)
+        return events if scope is None else [ev for ev in events if _in_scope(ev, scope)]
 
-    def query(self, service, rule_id, client_ip, action, since_ms, path_contains, limit) -> list[dict]:
-        return store.query_events(service, rule_id, client_ip, action, since_ms, path_contains, limit)
+    def query(self, scope: Scope, service, rule_id, client_ip, action, since_ms, path_contains,
+              limit) -> list[dict]:
+        if scope is None:
+            return store.query_events(service, rule_id, client_ip, action, since_ms, path_contains, limit)
+        events = store.query_events(service, rule_id, client_ip, action, since_ms, path_contains,
+                                    limit * self.SCOPED_QUERY_FACTOR)
+        return [ev for ev in events if _in_scope(ev, scope)][:limit]
 
-    def get(self, request_id: str) -> dict | None:
-        return store.get_event(request_id)
+    def get(self, scope: Scope, request_id: str) -> dict | None:
+        event = store.get_event(request_id)
+        return event if event is not None and _in_scope(event, scope) else None
 
     def describe(self) -> tuple[dict, list[dict]]:
         st = store.stats()
@@ -59,6 +84,13 @@ class SqliteEvents:
 
 
 class StoreConversations:
+    """One admin: every conversation is theirs."""
+
+    def for_principal(self, principal: Principal) -> "StoreConversationsView":
+        return StoreConversationsView()
+
+
+class StoreConversationsView:
     """The store module's assistant functions, looked up on each call. Only the
     Conversations interface is reachable: the shared server never gets the rest
     of the store (events, settings, AI profiles)."""
@@ -77,7 +109,7 @@ class StoreConversations:
 
 
 class SavedProfiles:
-    def resolve(self, profile_id: str) -> tuple[dict, str | None]:
+    def resolve(self, principal: Principal, profile_id: str) -> tuple[dict, str | None]:
         return ai_profiles.saved_with_key(profile_id)
 
 
@@ -119,6 +151,7 @@ def build_deps() -> tuple[Deps, KongConnections, Retention]:
     retention = Retention(kong, os.getenv("KARNA_AUDITLOG_DIR", "/var/log/karna"))
     deps = Deps(
         identity=BearerIdentity(),
+        authz=AllowAll(),
         changes=FileChangeLog(),
         events=SqliteEvents(int(os.getenv("KARNA_MAX_AUDIT_FILES", "3000"))),
         kong=kong,

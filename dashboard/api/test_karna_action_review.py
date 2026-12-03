@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 from fastapi import HTTPException
 
 import app
+from karna_console_server.deps import Principal
 from karna_console_core import karna_config as core_karna_config
 from karna_console_core import review as core_review
 
@@ -64,14 +65,14 @@ class KarnaActionBeforeHashTests(unittest.TestCase):
         with patch.object(app.console.kong, "call", AsyncMock(side_effect=self._kong)), \
              patch.object(app.console.kong, "inventory", AsyncMock(return_value={
                  "services": [SERVICE], "karna_plugin_id_by_service": {"s1": "k1"}})):
-            return asyncio.run(app.console.assistant.review_write("karna_update_config",
+            return asyncio.run(app.console.assistant.review_write(Principal("admin", "admin"), "karna_update_config",
                                                  {"service": "demo", "changes": {"limit_arg_num": 300}}))
 
     def _execute(self, exec_args, review):
         action = {"tool": "karna_update_config", "args": exec_args, "review": review}
         with patch.object(app.console.kong, "call", AsyncMock(side_effect=self._kong)), \
              patch.object(app.console.config, "patch_engine", AsyncMock(return_value={"ok": True})) as patch_engine:
-            result = asyncio.run(app.console.assistant.execute_action(action, "admin@test"))
+            result = asyncio.run(app.console.assistant.execute_action(Principal("admin@test", "admin@test"), action))
         return result, patch_engine
 
     def test_unchanged_plugin_runs(self):

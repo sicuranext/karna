@@ -15,6 +15,8 @@ from karna_console_core import egress
 
 from .deps import KongTarget
 
+PLUGIN_NOT_FOUND = "Karna plugin not found"
+
 KONG_FORCE_REFRESH_MIN_INTERVAL = 5.0
 KONG_PAGE_SIZE = 1000
 KONG_MAX_PAGES = 100
@@ -214,10 +216,10 @@ class KongAdmin:
     async def get_plugin(self, client, plugin_id):
         r = await client.get(f"{self.url()}/plugins/{plugin_id}")
         if r.status_code != 200:
-            raise HTTPException(status_code=404, detail="Karna plugin not found")
+            raise HTTPException(status_code=404, detail=PLUGIN_NOT_FOUND)
         plugin = r.json()
         if plugin.get("name") != "karna":
-            raise HTTPException(status_code=404, detail="Karna plugin not found")
+            raise HTTPException(status_code=404, detail=PLUGIN_NOT_FOUND)
         return plugin
 
     async def service_name(self, client, service_id):

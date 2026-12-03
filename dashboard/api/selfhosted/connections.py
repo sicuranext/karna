@@ -124,6 +124,9 @@ class KongConnections:
         })
 
     # ---- KongTarget ----
+    def for_principal(self, principal) -> "KongConnections":
+        return self       # one admin, one active connection
+
     def connection(self) -> dict:
         records, active_id = self.state()
         return next(record for record in records if record["id"] == active_id)

@@ -15,6 +15,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 import app
+from karna_console_server.deps import Principal
 from karna_console_core import assistant as core_assistant
 from karna_console_server import model_client as assistant_runtime
 from karna_console_core import assistant_tools as tools
@@ -182,7 +183,7 @@ class AgentFlowTests(unittest.TestCase):
         async def collect():
             out = []
             with patch.object(assistant_runtime, "agent_round", scripted(rounds)):
-                async for line in app.console.assistant.agent_run(self.conversation, "run", self.profile, None, event, 0):
+                async for line in app.console.assistant.agent_run(Principal("admin", "admin"), self.conversation, "run", self.profile, None, event, 0):
                     out.append(line)
             return out
         return asyncio.run(collect())
@@ -214,17 +215,17 @@ class AgentFlowTests(unittest.TestCase):
         events = self.run_agent([("", [self.call("kong_request", {"method": "DELETE", "path": "/routes/r1"})])])
         action = next(e["action"] for e in events if e["type"] == "action.created")
         with self.assertRaises(HTTPException) as ctx:
-            asyncio.run(app.console.assistant.authorize_action(action["id"], {"confirm": "wrong"}, sub="admin"))
+            asyncio.run(app.console.assistant.authorize_action(Principal("admin", "admin"), action["id"], {"confirm": "wrong"}))
         self.assertEqual(ctx.exception.status_code, 428)
         self.assertEqual(self.kong.writes(), [])
-        out = asyncio.run(app.console.assistant.authorize_action(action["id"], {"confirm": "shop"}, sub="admin"))
+        out = asyncio.run(app.console.assistant.authorize_action(Principal("admin", "admin"), action["id"], {"confirm": "shop"}))
         self.assertTrue(out["ok"])
         self.assertEqual(self.kong.writes(), [("DELETE", "/routes/r1", None)])
         notes = [i["content"] for i in store.get_transcript(self.conversation) if i["role"] == "user"]
         self.assertTrue(notes[-1].startswith("[Console] The user authorized"))
         # single use
         with self.assertRaises(HTTPException) as again:
-            asyncio.run(app.console.assistant.authorize_action(action["id"], {"confirm": "shop"}, sub="admin"))
+            asyncio.run(app.console.assistant.authorize_action(Principal("admin", "admin"), action["id"], {"confirm": "shop"}))
         self.assertEqual(again.exception.status_code, 409)
 
     def test_safe_action_is_one_click_and_karna_config_goes_through_the_validator(self):
@@ -236,7 +237,7 @@ class AgentFlowTests(unittest.TestCase):
                 return {"ok": True}
             patched.side_effect = ok
             # paranoia changes are flagged risky by the shared review: confirm with the service name
-            out = asyncio.run(app.console.assistant.authorize_action(action["id"], {"confirm": "shop"}, sub="admin"))
+            out = asyncio.run(app.console.assistant.authorize_action(Principal("admin", "admin"), action["id"], {"confirm": "shop"}))
         self.assertTrue(out["ok"])
         patched.assert_called_once()
 
@@ -249,11 +250,11 @@ class AgentFlowTests(unittest.TestCase):
     def test_reject_records_and_runs_nothing(self):
         events = self.run_agent([("", [self.call("kong_request", {"method": "PATCH", "path": "/services/s1", "body": {"host": "x"}})])])
         action = next(e["action"] for e in events if e["type"] == "action.created")
-        out = asyncio.run(app.console.assistant.reject_action(action["id"], sub="admin"))
+        out = asyncio.run(app.console.assistant.reject_action(Principal("admin", "admin"), action["id"]))
         self.assertEqual(out["action"]["status"], "rejected")
         self.assertEqual(self.kong.writes(), [])
         with self.assertRaises(HTTPException):
-            asyncio.run(app.console.assistant.authorize_action(action["id"], {}, sub="admin"))
+            asyncio.run(app.console.assistant.authorize_action(Principal("admin", "admin"), action["id"], {}))
 
     def test_only_one_write_waits_per_turn(self):
         events = self.run_agent([("", [
@@ -273,7 +274,7 @@ class AgentFlowTests(unittest.TestCase):
                       (json.dumps({"method": "DELETE", "path": "/services/s1"}), action["id"]))
             c.commit()
         with self.assertRaises(HTTPException) as ctx:
-            asyncio.run(app.console.assistant.authorize_action(action["id"], {"confirm": "shop"}, sub="admin"))
+            asyncio.run(app.console.assistant.authorize_action(Principal("admin", "admin"), action["id"], {"confirm": "shop"}))
         self.assertEqual(ctx.exception.status_code, 409)
         self.assertEqual(self.kong.writes(), [])
 
@@ -281,7 +282,7 @@ class AgentFlowTests(unittest.TestCase):
         events = self.run_agent([("", [self.call("kong_request", {"method": "PATCH", "path": "/services/s1", "body": {"host": "a"}})])])
         action = next(e["action"] for e in events if e["type"] == "action.created")
         self.kong.entities["/services/s1"]["host"] = "changed-elsewhere"
-        out = asyncio.run(app.console.assistant.authorize_action(action["id"], {"confirm": "shop"}, sub="admin"))
+        out = asyncio.run(app.console.assistant.authorize_action(Principal("admin", "admin"), action["id"], {"confirm": "shop"}))
         self.assertFalse(out["ok"])
         self.assertEqual(out["action"]["status"], "failed")
         self.assertEqual(self.kong.writes(), [])
@@ -294,7 +295,7 @@ class AgentFlowTests(unittest.TestCase):
             c.execute("UPDATE assistant_actions SET expires_at=0 WHERE id=?", (action["id"],))
             c.commit()
         with self.assertRaises(HTTPException) as ctx:
-            asyncio.run(app.console.assistant.authorize_action(action["id"], {}, sub="admin"))
+            asyncio.run(app.console.assistant.authorize_action(Principal("admin", "admin"), action["id"], {}))
         self.assertEqual(ctx.exception.status_code, 410)
         self.assertEqual(self.kong.writes(), [])
 

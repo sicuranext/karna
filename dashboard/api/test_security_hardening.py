@@ -14,6 +14,7 @@ from karna_console_core.errors import ConsoleError
 import httpx
 
 import app
+from karna_console_server.deps import Principal
 from karna_console_core import karna_config as core_karna_config
 from karna_console_server import model_client as assistant_runtime
 from selfhosted import auth
@@ -49,7 +50,7 @@ class EntryTagTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_delete_without_tag_is_refused(self):
         with self.assertRaises(ConsoleError) as ctx:
-            await app.console.config.delete_rule("p1", "native", 0, None, "admin@example.com")
+            await app.console.config.delete_rule("p1", "native", 0, None, Principal("admin@example.com", "admin@example.com"))
         self.assertEqual(ctx.exception.status_code, 428)
         self.patched.assert_not_awaited()
 
@@ -58,12 +59,12 @@ class EntryTagTests(unittest.IsolatedAsyncioTestCase):
         seen = core_karna_config.etag(RULE_A)
         self.plugin["config"]["rules_request"] = [RULE_B]
         with self.assertRaises(ConsoleError) as ctx:
-            await app.console.config.delete_rule("p1", "native", 0, seen, "admin@example.com")
+            await app.console.config.delete_rule("p1", "native", 0, seen, Principal("admin@example.com", "admin@example.com"))
         self.assertEqual(ctx.exception.status_code, 409)
         self.patched.assert_not_awaited()
 
     async def test_matching_tag_deletes_and_records_the_old_content(self):
-        await app.console.config.delete_rule("p1", "native", 1, core_karna_config.etag(RULE_B), "admin@example.com")
+        await app.console.config.delete_rule("p1", "native", 1, core_karna_config.etag(RULE_B), Principal("admin@example.com", "admin@example.com"))
         cfg = self.patched.await_args.args[2]
         self.assertEqual(cfg["rules_request"], [RULE_A])
         change = auth.read_changes(1)[0]
@@ -73,7 +74,7 @@ class EntryTagTests(unittest.IsolatedAsyncioTestCase):
     async def test_edit_records_before_and_after(self):
         new = {"id": "a", "conditions": [{"variables": ["request.uri"], "op": "rx", "value": "z"}],
                "action": {"fixed_response": {"status_code": 403}}}
-        await app.console.config.edit_rule("p1", "native", 0, {"rule": new}, core_karna_config.etag(RULE_A), "admin@example.com")
+        await app.console.config.edit_rule("p1", "native", 0, {"rule": new}, core_karna_config.etag(RULE_A), Principal("admin@example.com", "admin@example.com"))
         change = auth.read_changes(1)[0]
         self.assertEqual(json.loads(change["before"])["conditions"][0]["value"], "x")
         self.assertEqual(json.loads(change["after"])["conditions"][0]["value"], "z")

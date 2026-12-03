@@ -10,6 +10,7 @@ from karna_console_core import prompts
 from karna_console_core.errors import ConsoleError
 
 import app
+from karna_console_server.deps import Principal
 from karna_console_core import assistant as core_assistant
 from karna_console_server import model_client as assistant_runtime
 from selfhosted import store
@@ -139,7 +140,7 @@ class AssistantBoundaryTests(unittest.TestCase):
         with patch.object(app.console.deps.events, "recent", return_value=[]), \
                 patch.object(app.console.kong, "inventory", new=AsyncMock(return_value={})), \
                 patch.object(app.console, "payload", return_value=payload):
-            resources = asyncio.run(app.console.assistant.resources([{"type": "rule", "id": "observed:942100"}]))
+            resources = asyncio.run(app.console.assistant.resources(Principal("admin", "admin"), [{"type": "rule", "id": "observed:942100"}]))
         self.assertEqual(resources[0]["rule"]["id"], "942100")
         self.assertEqual(resources[0]["rule"]["source"], "observed")
 

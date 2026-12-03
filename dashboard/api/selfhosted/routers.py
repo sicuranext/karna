@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from karna_console_server import Console
+from karna_console_server.deps import Principal
 
 from . import ai_profiles, auth, setup, store
 from . import kong_connection as kong_target
@@ -64,24 +65,24 @@ def account_router(console: Console) -> APIRouter:
         return {"token": out, "email": email.strip().lower()}
 
     @router.post("/api/auth/logout")
-    async def auth_logout(sub: str = require):
+    async def auth_logout(principal: Principal = require):
         """Sign out everywhere: every token issued so far stops working."""
         auth.revoke_sessions()
-        auth.append_change({"actor": sub, "action": "sessions_revoked", "service": "—", "before": None, "after": None})
+        auth.append_change({"actor": principal.id, "action": "sessions_revoked", "service": "—", "before": None, "after": None})
         return {"ok": True}
 
     @router.post("/api/auth/password")
-    async def auth_password(request: Request, payload: dict = Body(...), sub: str = require):
-        out = await throttled(request, auth.change_password, sub, payload.get("current_password", ""),
+    async def auth_password(request: Request, payload: dict = Body(...), principal: Principal = require):
+        out = await throttled(request, auth.change_password, principal.id, payload.get("current_password", ""),
                               payload.get("new_password", ""))
         if isinstance(out, JSONResponse):
             return out
-        auth.append_change({"actor": sub, "action": "password_changed", "service": "—", "before": None, "after": None})
-        return {"token": out, "email": sub}
+        auth.append_change({"actor": principal.id, "action": "password_changed", "service": "—", "before": None, "after": None})
+        return {"token": out, "email": principal.id}
 
     @router.get("/api/auth/me")
-    async def auth_me(sub: str = require):
-        return {"email": sub}
+    async def auth_me(principal: Principal = require):
+        return {"email": principal.id}
 
     return router
 
@@ -91,15 +92,15 @@ def ai_profiles_router(console: Console) -> APIRouter:
     require = Depends(console.require_auth())
 
     @router.get("/api/ai/providers")
-    async def ai_provider_catalog(sub: str = require):
+    async def ai_provider_catalog(principal: Principal = require):
         return {"providers": ai_profiles.provider_catalog()}
 
     @router.get("/api/ai/profiles")
-    async def ai_profile_list(sub: str = require):
+    async def ai_profile_list(principal: Principal = require):
         return {"profiles": store.list_ai_profiles()}
 
     @router.post("/api/ai/profiles")
-    async def ai_profile_save(payload: dict = Body(...), sub: str = require):
+    async def ai_profile_save(payload: dict = Body(...), principal: Principal = require):
         existing = None
         if payload.get("id"):
             existing = store.get_ai_profile(str(payload["id"]))
@@ -111,7 +112,7 @@ def ai_profiles_router(console: Console) -> APIRouter:
         except sqlite3.IntegrityError as exc:
             raise HTTPException(status_code=409, detail="An AI profile with this name already exists.") from exc
         auth.append_change({
-            "actor": sub,
+            "actor": principal.id,
             "action": "ai_profile_update" if existing else "ai_profile_create",
             "service": "—",
             "detail": {
@@ -123,7 +124,7 @@ def ai_profiles_router(console: Console) -> APIRouter:
         return {"ok": True, "profile": saved}
 
     @router.post("/api/ai/profiles/test")
-    async def ai_profile_test(payload: dict = Body(...), sub: str = require):
+    async def ai_profile_test(payload: dict = Body(...), principal: Principal = require):
         existing = store.get_ai_profile(str(payload.get("id"))) if payload.get("id") else None
         if payload.get("id") and not existing:
             raise HTTPException(status_code=404, detail="AI profile not found.")
@@ -137,11 +138,11 @@ def ai_profiles_router(console: Console) -> APIRouter:
         return await ai_profiles.probe(profile, api_key)
 
     @router.delete("/api/ai/profiles/{profile_id}")
-    async def ai_profile_delete(profile_id: str, sub: str = require):
+    async def ai_profile_delete(profile_id: str, principal: Principal = require):
         removed = store.delete_ai_profile(profile_id)
         if not removed:
             raise HTTPException(status_code=404, detail="AI profile not found.")
-        auth.append_change({"actor": sub, "action": "ai_profile_remove", "service": "—",
+        auth.append_change({"actor": principal.id, "action": "ai_profile_remove", "service": "—",
                             "detail": removed})
         return {"ok": True}
 
@@ -153,11 +154,11 @@ def kong_connections_router(console: Console, kong: KongConnections) -> APIRoute
     require = Depends(console.require_auth())
 
     @router.get("/api/kong/connection")
-    async def kong_connection(sub: str = require):
+    async def kong_connection(principal: Principal = require):
         return kong.connection_response()
 
     @router.get("/api/kong/connections")
-    async def kong_connections(sub: str = require):
+    async def kong_connections(principal: Principal = require):
         records, active_id = kong.state()
         return {
             "active_id": active_id,
@@ -166,11 +167,11 @@ def kong_connections_router(console: Console, kong: KongConnections) -> APIRoute
         }
 
     @router.post("/api/kong/connections")
-    async def save_kong_connection(payload: dict = Body(...), sub: str = require):
+    async def save_kong_connection(payload: dict = Body(...), principal: Principal = require):
         entry = validate_entry(payload)
         record, _ = kong.upsert(entry)
         console.invalidate()
-        auth.append_change({"actor": sub, "action": "kong_connection_save", "service": "—",
+        auth.append_change({"actor": principal.id, "action": "kong_connection_save", "service": "—",
                             "detail": {"id": record["id"], "name": record["name"], "url": kong_target.url(record)}})
         records, active_id = kong.state()
         return {"ok": True, "connection": public_connection(record, active_id),
@@ -178,7 +179,7 @@ def kong_connections_router(console: Console, kong: KongConnections) -> APIRoute
 
     @router.post("/api/kong/connections/test-activate")
     @router.post("/api/kong/connection/test")
-    async def test_kong_connection(payload: dict = Body(...), sub: str = require):
+    async def test_kong_connection(payload: dict = Body(...), principal: Principal = require):
         entry = validate_entry(payload)
         result = await kong.probe(entry)
         candidate = {**entry, "id": entry.get("id") or "candidate", "source": "candidate"}
@@ -186,13 +187,13 @@ def kong_connections_router(console: Console, kong: KongConnections) -> APIRoute
             return {**public_connection(candidate), **result, "activated": False}
         record, before_active = kong.upsert(entry, probe=result, activate=True)
         console.invalidate()
-        auth.append_change({"actor": sub, "action": "kong_connection_activate", "service": "—",
+        auth.append_change({"actor": principal.id, "action": "kong_connection_activate", "service": "—",
                             "before": {"name": before_active["name"], "url": kong_target.url(before_active)},
                             "after": {"name": record["name"], "url": kong_target.url(record)}})
         return {**public_connection(record, record["id"]), **result, "activated": True, "ok": True}
 
     @router.post("/api/kong/connections/{connection_id}/activate")
-    async def activate_kong_connection(connection_id: str, sub: str = require):
+    async def activate_kong_connection(connection_id: str, principal: Principal = require):
         record, records, active_id = kong.saved(connection_id)
         result = await kong.probe(record)
         if not result.get("connected"):
@@ -204,24 +205,24 @@ def kong_connections_router(console: Console, kong: KongConnections) -> APIRoute
         records[index] = record
         kong.persist(records, connection_id)
         console.invalidate()
-        auth.append_change({"actor": sub, "action": "kong_connection_activate", "service": "—",
+        auth.append_change({"actor": principal.id, "action": "kong_connection_activate", "service": "—",
                             "before": {"name": before_active["name"], "url": kong_target.url(before_active)},
                             "after": {"name": record["name"], "url": kong_target.url(record)}})
         return {**public_connection(record, connection_id), **result, "activated": True, "ok": True}
 
     @router.delete("/api/kong/connections/{connection_id}")
-    async def delete_kong_connection(connection_id: str, sub: str = require):
+    async def delete_kong_connection(connection_id: str, principal: Principal = require):
         record, records, active_id = kong.saved(connection_id)
         if connection_id == active_id:
             raise HTTPException(status_code=409, detail="Activate another Kong before removing this connection")
         records = [item for item in records if item["id"] != connection_id]
         kong.persist(records, active_id)
-        auth.append_change({"actor": sub, "action": "kong_connection_remove", "service": "—",
+        auth.append_change({"actor": principal.id, "action": "kong_connection_remove", "service": "—",
                             "detail": {"id": record["id"], "name": record["name"], "url": kong_target.url(record)}})
         return {"ok": True}
 
     @router.patch("/api/kong/connection")
-    async def update_kong_connection(payload: dict = Body(...), sub: str = require):
+    async def update_kong_connection(payload: dict = Body(...), principal: Principal = require):
         current = kong.connection()
         entry = validate_entry({"id": current["id"], "name": payload.get("name", current["name"]),
                                 "protocol": payload.get("protocol"), "host": payload.get("host"),
@@ -230,7 +231,7 @@ def kong_connections_router(console: Console, kong: KongConnections) -> APIRoute
         saved, _ = kong.upsert(entry, activate=True)
         after = kong.connection_response(saved)
         console.invalidate()
-        auth.append_change({"actor": sub, "action": "kong_connection_update", "service": "—",
+        auth.append_change({"actor": principal.id, "action": "kong_connection_update", "service": "—",
                             "before": {"name": before["name"], "url": before["url"]},
                             "after": {"name": after["name"], "url": after["url"]}})
         return {"ok": True, **after}
@@ -244,33 +245,33 @@ def settings_router(console: Console, retention: Retention) -> APIRouter:
 
     # ---- first-run setup ----
     @router.get("/api/setup")
-    async def setup_state(sub: str = require):
-        return await setup.setup_state(sub)
+    async def setup_state(principal: Principal = require):
+        return await setup.setup_state(principal.id)
 
     @router.post("/api/setup/complete")
-    async def setup_complete(payload: dict = Body(default={}), sub: str = require):
-        return await setup.setup_complete(payload, sub)
+    async def setup_complete(payload: dict = Body(default={}), principal: Principal = require):
+        return await setup.setup_complete(payload, principal.id)
 
     # ---- log store: retention (TTL) + purge ----
     @router.get("/api/logs/config")
-    async def logs_config(sub: str = require):
+    async def logs_config(principal: Principal = require):
         st = store.stats()
         return {"ttl_days": store.get_ttl_days(), "count": st["count"], "max_events": st["max_events"],
                 "oldest": st["oldest"], "newest": st["newest"], "db_bytes": st["db_bytes"]}
 
     @router.patch("/api/logs/config")
-    async def logs_set_ttl(payload: dict = Body(...), sub: str = require):
+    async def logs_set_ttl(payload: dict = Body(...), principal: Principal = require):
         if "ttl_days" not in payload:
             raise HTTPException(status_code=422, detail="ttl_days required")
-        return await retention.set_retention(payload["ttl_days"], sub)
+        return await retention.set_retention(payload["ttl_days"], principal.id)
 
     @router.post("/api/logs/purge")
-    async def logs_purge(payload: dict = Body(default={}), sub: str = require):
+    async def logs_purge(payload: dict = Body(default={}), principal: Principal = require):
         if payload.get("confirm") is not True:
             raise HTTPException(status_code=400, detail="purge requires confirm:true")
         res = await asyncio.to_thread(store.purge, retention.auditlog_dir)
         console.invalidate_dashboard()
-        auth.append_change({"actor": sub, "action": "logs_purge", "service": "—",
+        auth.append_change({"actor": principal.id, "action": "logs_purge", "service": "—",
                             "detail": {"events": res["events"], "files": res["files"]}})
         return {"ok": True, **res}
 

@@ -2,38 +2,77 @@
 
 An edition (self-hosted, or another one built on these packages) implements
 them and passes a `Deps` to `create_app`. The shared routers reach storage,
-identity, Kong and the model only through these objects.
+identity, Kong and the model only through these objects, and always on behalf
+of a `Principal`: every check goes through `Authz`, and every read is limited
+to what the principal may see (its `Scope`).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Protocol
+from dataclasses import dataclass, field
+from typing import Mapping, Protocol
 
 from fastapi import Request
 
+# Service ids the principal may see, or None for every service.
+Scope = frozenset[str] | None
+
+
+@dataclass(frozen=True)
+class Principal:
+    """Who is calling. `id` is recorded as the actor in the change log; `name`
+    is shown in the UI; `attributes` belong to the edition (a tenant id, a
+    role) and the shared server never reads them."""
+    id: str
+    name: str
+    attributes: Mapping[str, object] = field(default_factory=dict)
+
 
 class Identity(Protocol):
-    def principal(self, request: Request) -> str | None:
-        """The caller's identity for this request, or None (the server answers 401)."""
+    def principal(self, request: Request) -> Principal | None:
+        """The caller of this request, or None (the server answers 401)."""
+
+
+class Authz(Protocol):
+    """What a principal may do. Actions are the names in authz.ACTIONS."""
+
+    def allows(self, principal: Principal, action: str, service_id: str | None = None) -> bool:
+        """Whether `principal` may do `action`. With `service_id`, on that service.
+        Without it, whether the principal may do the action at all, on some
+        service of its scope: routes check that first, then check the service
+        once they know it. Services outside `visible_services` are refused by
+        the server whatever this returns."""
+
+    def visible_services(self, principal: Principal) -> Scope:
+        """Service ids `principal` may see, or None for all of them."""
 
 
 class ChangeLog(Protocol):
-    def append(self, entry: dict) -> None:
-        """Record one console change: actor, action, service, before, after, detail."""
+    def append(self, principal: Principal, entry: dict) -> None:
+        """Record one console change made by `principal`: actor, action, service,
+        before, after, detail."""
 
-    def read(self, limit: int) -> list[dict]:
-        """The most recent changes, newest first."""
+    def read(self, principal: Principal, limit: int) -> list[dict]:
+        """The most recent changes `principal` may see, newest first."""
 
 
 class EventSource(Protocol):
-    def recent(self) -> list[dict]:
-        """Newest audit log v2 records first, as many as the edition keeps at hand."""
+    """Audit log v2 records. The server first asks for the principal's source
+    (`for_principal`: in an edition with tenants, the tenant's records only),
+    then passes the principal's scope to every read, which must apply it
+    itself: a record of a service outside the scope is never returned. A scope
+    of None means every service of that source, never more."""
 
-    def query(self, service: str | None, rule_id: str | None, client_ip: str | None, action: str | None,
-              since_ms: int | None, path_contains: str | None, limit: int) -> list[dict]:
+    def for_principal(self, principal: Principal) -> EventSource:
+        """The records `principal` may see at all (its tenant's, for instance)."""
+
+    def recent(self, scope: Scope) -> list[dict]:
+        """Newest records first, as many as the edition keeps at hand."""
+
+    def query(self, scope: Scope, service: str | None, rule_id: str | None, client_ip: str | None,
+              action: str | None, since_ms: int | None, path_contains: str | None, limit: int) -> list[dict]:
         """Records matching every given filter, newest first."""
 
-    def get(self, request_id: str) -> dict | None:
+    def get(self, scope: Scope, request_id: str) -> dict | None:
         """One record by request id."""
 
     def describe(self) -> tuple[dict, list[dict]]:
@@ -42,6 +81,10 @@ class EventSource(Protocol):
 
 class KongTarget(Protocol):
     """Where the Kong Admin API (or an API compatible with it) is."""
+
+    def for_principal(self, principal: Principal) -> KongTarget:
+        """The target that serves `principal`. Return the same object for the same
+        tenant: the server keeps one inventory cache per target object."""
 
     def connection(self) -> dict:
         """The active connection record; it must carry an "id"."""
@@ -56,9 +99,10 @@ class KongTarget(Protocol):
         """What the browser may see of `connection`."""
 
 
-class Conversations(Protocol):
+class ConversationStore(Protocol):
     """Assistant conversations, messages, transcripts, activities, proposals and
-    actions. The method names and shapes are those of the self-hosted store."""
+    actions of one principal. The method names and shapes are those of the
+    self-hosted store. An id that belongs to someone else reads as missing."""
 
     def list_conversations(self, limit: int = 100) -> list[dict]: ...
     def get_conversation(self, conversation_id: str) -> dict | None: ...
@@ -83,10 +127,15 @@ class Conversations(Protocol):
     def expire_pending_actions(self, conversation_id: str) -> list[dict]: ...
 
 
+class Conversations(Protocol):
+    def for_principal(self, principal: Principal) -> ConversationStore:
+        """The conversations `principal` owns."""
+
+
 class ModelProfiles(Protocol):
-    def resolve(self, profile_id: str) -> tuple[dict, str | None]:
-        """(profile, api key) for a model profile; raises a 404 when it does not exist.
-        A profile has id, name, provider, base_url, model and options."""
+    def resolve(self, principal: Principal, profile_id: str) -> tuple[dict, str | None]:
+        """(profile, api key) of a model profile `principal` may use; raises a 404
+        when there is none. A profile has id, name, provider, base_url, model and options."""
 
 
 class Skill(Protocol):
@@ -121,6 +170,7 @@ class Settings:
 @dataclass
 class Deps:
     identity: Identity
+    authz: Authz
     changes: ChangeLog
     events: EventSource
     kong: KongTarget

@@ -244,6 +244,18 @@ events, Kong, assistant storage and models only through the interfaces in
 the SQLite event store, saved Kong connections, AI profiles) and adds its own
 routes; `app.py` assembles it.
 
+Every shared route runs on behalf of a `Principal` and asks the edition's `Authz`
+whether it may do the action (`events.read`, `config.write`, `assistant.apply`,
+... in `karna_console_server/authz.py`), on which service when the action
+concerns one. Reads are limited to the services the principal may see: the
+inventory, the dashboard, the events and the assistant's context leave the
+others out, and a plugin of a service outside them answers like a missing one
+(404). `kong.raw`, the assistant's direct Admin API calls, holds only for a
+principal who sees every service. Change-log entries about a service carry its
+`service_id`. `GET /api/me` returns the caller with the allowed actions and
+services. The self-hosted admin may do everything; `test_authz.py` covers the
+checks with a restricted principal.
+
 Backend tests, in an environment with `api/requirements.txt` installed:
 
 ```sh

@@ -18,8 +18,12 @@ from karna_console_core.errors import ConsoleError
 from karna_console_core.payload import build_payload
 
 from .assistant import Assistant
+from .authz import (
+    ASSISTANT_APPLY, ASSISTANT_USE, AUDIT_READ, CONFIG_READ, CONFIG_WRITE, EVENTS_READ, permissions, require,
+    scoped_inventory,
+)
 from .config import KarnaConfig
-from .deps import Deps
+from .deps import Deps, Principal
 from .kong import KongAdmin
 
 
@@ -28,72 +32,99 @@ class Console:
 
     def __init__(self, deps: Deps):
         self.deps = deps
+        # The Kong client of the edition's default target; other targets (one per
+        # tenant, in an edition that has tenants) get their own, see kong_for.
         self.kong = KongAdmin(deps.kong, deps.settings.kong_inventory_ttl)
-        self.dashboard_cache: dict = {"ts": 0.0, "data": None}
+        self.kong_clients: dict[int, KongAdmin] = {}
+        self.dashboard_cache: dict = {}   # (Kong client, scope) -> {"ts", "data"}
         # Looked up on each call, so an edition (or a test) can replace them on the instance.
-        self.config = KarnaConfig(self.kong, deps.changes, lambda: self.invalidate())
-        self.assistant = Assistant(deps, self.kong, self.config,
-                                   lambda events, inventory: self.payload(events, inventory),
-                                   lambda: self.invalidate())
+        self.config = KarnaConfig(lambda principal: self.kong_for(principal), deps.authz, deps.changes,
+                                  lambda principal: self.invalidate(principal))
+        self.assistant = Assistant(deps, lambda principal: self.kong_for(principal), self.config,
+                                   lambda events, inventory, target=None: self.payload(events, inventory, target),
+                                   lambda principal: self.invalidate(principal))
+
+    def kong_for(self, principal: Principal) -> KongAdmin:
+        target = self.deps.kong.for_principal(principal)
+        if target is self.deps.kong:
+            return self.kong
+        client = self.kong_clients.get(id(target))
+        if client is None or client.target is not target:
+            client = KongAdmin(target, self.deps.settings.kong_inventory_ttl)
+            self.kong_clients[id(target)] = client
+        return client
+
+    def scope(self, principal: Principal):
+        return self.deps.authz.visible_services(principal)
 
     def invalidate_dashboard(self) -> None:
-        self.dashboard_cache["data"] = None
-        self.dashboard_cache["ts"] = 0.0
+        self.dashboard_cache.clear()
 
-    def invalidate(self) -> None:
-        """After a change to Kong: drop the dashboard payload and the Kong inventory."""
+    def invalidate(self, principal: Principal | None = None) -> None:
+        """After a change to Kong: drop the dashboard payloads and the Kong inventory
+        (of the principal's target, or of every target)."""
         self.invalidate_dashboard()
-        self.kong.invalidate()
+        if principal is None:
+            self.kong.invalidate()
+            for client in self.kong_clients.values():
+                client.invalidate()
+        else:
+            self.kong_for(principal).invalidate()
 
-    def payload(self, events: list[dict], inventory: dict) -> dict:
+    def payload(self, events: list[dict], inventory: dict, target=None) -> dict:
+        """The dashboard payload. `target` is the Kong target the inventory came
+        from (default: the edition's), which decides what the browser sees of it."""
         settings = self.deps.settings
         log_store, log_sources = self.deps.events.describe()
         connection = inventory.get("connection")
-        public = (self.deps.kong.public(connection)
+        public = ((target or self.deps.kong).public(connection)
                   if isinstance(connection, dict) and connection.get("id") else None)
         return build_payload(events, inventory, crs_version=settings.crs_version, max_events=settings.max_events,
                              log_store=log_store, log_sources=log_sources, connection=public)
 
-    async def dashboard(self) -> JSONResponse:
+    async def dashboard(self, principal: Principal) -> JSONResponse:
+        require(self.deps.authz, principal, EVENTS_READ)
+        require(self.deps.authz, principal, CONFIG_READ)
+        kong, scope = self.kong_for(principal), self.scope(principal)
         now = time.monotonic()
-        cache = self.dashboard_cache
-        if cache["data"] is not None and (now - cache["ts"]) < self.deps.settings.cache_ttl:
+        cache = self.dashboard_cache.get((id(kong), scope))
+        if cache is not None and (now - cache["ts"]) < self.deps.settings.cache_ttl:
             return JSONResponse(cache["data"])
-        events = self.deps.events.recent()
-        inventory = await self.kong.inventory()
-        payload = self.payload(events, inventory)
-        cache["data"] = payload
-        cache["ts"] = now
+        events = self.deps.events.for_principal(principal).recent(scope)
+        inventory = scoped_inventory(await kong.inventory(), scope)
+        payload = self.payload(events, inventory, kong.target)
+        self.dashboard_cache[(id(kong), scope)] = {"ts": now, "data": payload}
         return JSONResponse(payload)
 
-    async def refresh_inventory(self, sub: str) -> dict:
+    async def refresh_inventory(self, principal: Principal) -> dict:
         """Force a complete inventory refresh after out-of-band Kong changes."""
-        kong = await self.kong.inventory(force=True)
+        require(self.deps.authz, principal, CONFIG_READ)
+        kong = scoped_inventory(await self.kong_for(principal).inventory(force=True), self.scope(principal))
         self.invalidate_dashboard()
         protected = len(kong.get("karna_by_service", {}))
         services = len(kong.get("services", []))
-        self.deps.changes.append({"actor": sub, "action": "kong_inventory_refresh", "service": "—",
-                                  "detail": {"connected": kong.get("connected", False),
-                                             "services": services, "protected_services": protected}})
+        self.deps.changes.append(principal, {"actor": principal.id, "action": "kong_inventory_refresh", "service": "—",
+                                             "detail": {"connected": kong.get("connected", False),
+                                                        "services": services, "protected_services": protected}})
         return {"ok": True, "connected": kong.get("connected", False),
                 "services": services, "protected_services": protected}
 
     def require_auth(self):
-        """A route dependency: the caller's identity, or 401."""
+        """A route dependency: the caller's Principal, or 401."""
         identity = self.deps.identity
 
-        async def dependency(request: Request) -> str:
-            sub = identity.principal(request)
-            if not sub:
+        async def dependency(request: Request) -> Principal:
+            principal = identity.principal(request)
+            if not principal:
                 raise HTTPException(status_code=401, detail="Authentication required")
-            return sub
+            return principal
         return dependency
 
 
 def _shared_router(console: Console) -> APIRouter:
     router = APIRouter()
     auth = Depends(console.require_auth())
-    config, assistant = console.config, console.assistant
+    config, assistant, authz = console.config, console.assistant, console.deps.authz
 
     @router.get("/api/healthz")
     async def healthz():
@@ -101,85 +132,109 @@ def _shared_router(console: Console) -> APIRouter:
         # unauthenticated endpoint.
         return {"ok": True}
 
+    @router.get("/api/me")
+    async def me(principal: Principal = auth):
+        """The caller and what they may do: the UI hides what is not allowed, the
+        server refuses it anyway."""
+        return {"id": principal.id, "name": principal.name, **permissions(authz, principal)}
+
     # ---- read ----
     @router.get("/api/dashboard")
-    async def dashboard(sub: str = auth):
-        return await console.dashboard()
+    async def dashboard(principal: Principal = auth):
+        return await console.dashboard(principal)
 
     @router.get("/api/changes")
-    async def changes(sub: str = auth):
-        return {"changes": console.deps.changes.read(100)}
+    async def changes(principal: Principal = auth):
+        require(authz, principal, AUDIT_READ)
+        return {"changes": console.deps.changes.read(principal, 100)}
 
     @router.post("/api/kong/inventory/refresh")
-    async def refresh_kong_inventory(sub: str = auth):
-        return await console.refresh_inventory(sub)
+    async def refresh_kong_inventory(principal: Principal = auth):
+        return await console.refresh_inventory(principal)
 
-    # ---- Karna configuration ----
+    # ---- Karna configuration (config.write is checked again on the plugin's service) ----
     @router.patch("/api/plugins/{plugin_id}/engine")
-    async def patch_engine(plugin_id: str, payload: dict = Body(...), sub: str = auth):
-        return await config.patch_engine(plugin_id, payload, sub)
+    async def patch_engine(plugin_id: str, payload: dict = Body(...), principal: Principal = auth):
+        require(authz, principal, CONFIG_WRITE)
+        return await config.patch_engine(plugin_id, payload, principal)
 
     @router.post("/api/plugins/{plugin_id}/overrides/{kind}")
-    async def add_override(plugin_id: str, kind: str, payload: dict = Body(...), sub: str = auth):
-        return await config.add_override(plugin_id, kind, payload, sub)
+    async def add_override(plugin_id: str, kind: str, payload: dict = Body(...), principal: Principal = auth):
+        require(authz, principal, CONFIG_WRITE)
+        return await config.add_override(plugin_id, kind, payload, principal)
 
     @router.patch("/api/plugins/{plugin_id}/overrides/{kind}/{index}")
     async def edit_override(plugin_id: str, kind: str, index: int, payload: dict = Body(...),
-                            expected: str | None = None, sub: str = auth):
-        return await config.edit_override(plugin_id, kind, index, payload, expected, sub)
+                            expected: str | None = None, principal: Principal = auth):
+        require(authz, principal, CONFIG_WRITE)
+        return await config.edit_override(plugin_id, kind, index, payload, expected, principal)
 
     @router.delete("/api/plugins/{plugin_id}/overrides/{kind}/{index}")
     async def delete_override(plugin_id: str, kind: str, index: int, expected: str | None = None,
-                              sub: str = auth):
-        return await config.delete_override(plugin_id, kind, index, expected, sub)
+                              principal: Principal = auth):
+        require(authz, principal, CONFIG_WRITE)
+        return await config.delete_override(plugin_id, kind, index, expected, principal)
 
     @router.post("/api/plugins/{plugin_id}/rules")
-    async def add_rule(plugin_id: str, payload: dict = Body(...), sub: str = auth):
-        return await config.add_rule(plugin_id, payload, sub)
+    async def add_rule(plugin_id: str, payload: dict = Body(...), principal: Principal = auth):
+        require(authz, principal, CONFIG_WRITE)
+        return await config.add_rule(plugin_id, payload, principal)
 
     @router.patch("/api/plugins/{plugin_id}/rules/{kind}/{index}")
     async def edit_rule(plugin_id: str, kind: str, index: int, payload: dict = Body(...),
-                        expected: str | None = None, sub: str = auth):
-        return await config.edit_rule(plugin_id, kind, index, payload, expected, sub)
+                        expected: str | None = None, principal: Principal = auth):
+        require(authz, principal, CONFIG_WRITE)
+        return await config.edit_rule(plugin_id, kind, index, payload, expected, principal)
 
     @router.delete("/api/plugins/{plugin_id}/rules/{kind}/{index}")
-    async def delete_rule(plugin_id: str, kind: str, index: int, expected: str | None = None, sub: str = auth):
-        return await config.delete_rule(plugin_id, kind, index, expected, sub)
+    async def delete_rule(plugin_id: str, kind: str, index: int, expected: str | None = None,
+                          principal: Principal = auth):
+        require(authz, principal, CONFIG_WRITE)
+        return await config.delete_rule(plugin_id, kind, index, expected, principal)
 
     # ---- assistant ----
     @router.get("/api/assistant/conversations")
-    async def assistant_conversations(sub: str = auth):
-        return assistant.conversations()
+    async def assistant_conversations(principal: Principal = auth):
+        require(authz, principal, ASSISTANT_USE)
+        return assistant.conversations(principal)
 
     @router.get("/api/assistant/conversations/{conversation_id}")
-    async def assistant_conversation(conversation_id: str, sub: str = auth):
-        return await assistant.conversation(conversation_id)
+    async def assistant_conversation(conversation_id: str, principal: Principal = auth):
+        require(authz, principal, ASSISTANT_USE)
+        return await assistant.conversation(principal, conversation_id)
 
     @router.delete("/api/assistant/conversations/{conversation_id}")
-    async def assistant_conversation_delete(conversation_id: str, sub: str = auth):
-        return assistant.delete_conversation(conversation_id, sub)
+    async def assistant_conversation_delete(conversation_id: str, principal: Principal = auth):
+        require(authz, principal, ASSISTANT_USE)
+        return assistant.delete_conversation(principal, conversation_id)
 
     @router.post("/api/assistant/actions/{action_id}/authorize")
     async def assistant_action_authorize(action_id: str, payload: dict | None = Body(default=None),
-                                         sub: str = auth):
-        return await assistant.authorize_action(action_id, payload, sub)
+                                         principal: Principal = auth):
+        require(authz, principal, ASSISTANT_USE)
+        return await assistant.authorize_action(principal, action_id, payload)
 
     @router.post("/api/assistant/actions/{action_id}/reject")
-    async def assistant_action_reject(action_id: str, sub: str = auth):
-        return await assistant.reject_action(action_id, sub)
+    async def assistant_action_reject(action_id: str, principal: Principal = auth):
+        require(authz, principal, ASSISTANT_USE)
+        return await assistant.reject_action(principal, action_id)
 
     @router.post("/api/assistant/chat")
-    async def assistant_chat(payload: dict = Body(...), sub: str = auth):
-        return await assistant.chat(payload, sub)
+    async def assistant_chat(payload: dict = Body(...), principal: Principal = auth):
+        require(authz, principal, ASSISTANT_USE)
+        return await assistant.chat(principal, payload)
 
     @router.post("/api/assistant/proposals/{proposal_id}/apply")
     async def assistant_proposal_apply(proposal_id: str, payload: dict | None = Body(default=None),
-                                       sub: str = auth):
-        return await assistant.apply_proposal(proposal_id, payload, sub)
+                                       principal: Principal = auth):
+        require(authz, principal, ASSISTANT_USE)
+        require(authz, principal, ASSISTANT_APPLY)
+        return await assistant.apply_proposal(principal, proposal_id, payload)
 
     @router.post("/api/assistant/proposals/{proposal_id}/reject")
-    async def assistant_proposal_reject(proposal_id: str, sub: str = auth):
-        return await assistant.reject_proposal(proposal_id, sub)
+    async def assistant_proposal_reject(proposal_id: str, principal: Principal = auth):
+        require(authz, principal, ASSISTANT_USE)
+        return await assistant.reject_proposal(principal, proposal_id)
 
     return router
 

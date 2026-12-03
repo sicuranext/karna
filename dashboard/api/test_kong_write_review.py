@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import app
+from karna_console_server.deps import Principal
 from karna_console_core import errors as core_errors
 
 KARNA_ID = "1e298995-0529-55d8-b342-3073dbd9e106"
@@ -34,7 +35,7 @@ def review(method, path, body=None):
         args["body"] = body
     with patch.object(app.console.kong, "call", AsyncMock(side_effect=_kong)), \
          patch.object(app.console.kong, "inventory", AsyncMock(return_value={"services": [SERVICE]})):
-        return asyncio.run(app.console.assistant.review_write("kong_request", args))[1]
+        return asyncio.run(app.console.assistant.review_write(Principal("admin", "admin"), "kong_request", args))[1]
 
 
 def rule(entry):

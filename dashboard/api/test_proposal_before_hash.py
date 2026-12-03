@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, patch
 from fastapi import HTTPException
 
 import app
+from karna_console_server.deps import Principal
 from karna_console_core import assistant as core_assistant
 from selfhosted import store
 
@@ -54,7 +55,7 @@ class ProposalBeforeHashTests(_TempStore):
              patch.object(app.console.config, "patch_engine", AsyncMock(return_value={"ok": True})) as patched, \
              patch.object(app.console.assistant, "plugin_service_name", AsyncMock(return_value="shop")):
             try:
-                return asyncio.run(app.console.assistant.apply_proposal(self.proposal["id"], {}, sub="admin")), patched
+                return asyncio.run(app.console.assistant.apply_proposal(Principal("admin", "admin"), self.proposal["id"], {})), patched
             except HTTPException as exc:
                 return exc, patched
 
@@ -74,7 +75,7 @@ class ProposalBeforeHashTests(_TempStore):
 
     def test_presented_proposal_does_not_carry_the_hash(self):
         with patch.object(app.console.assistant, "plugin_service_name", AsyncMock(return_value="shop")):
-            out = asyncio.run(app.console.assistant.present_proposal(store.get_assistant_proposal(self.proposal["id"])))
+            out = asyncio.run(app.console.assistant.present_proposal(Principal("admin", "admin"), store.get_assistant_proposal(self.proposal["id"])))
         self.assertNotIn("before_hash", out)
 
 
