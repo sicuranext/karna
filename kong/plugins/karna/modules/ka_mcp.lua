@@ -423,15 +423,16 @@ function _M.body_filter(plugin_conf, evaluate_rules)
     -- state.buffer; we don't know the final event size yet, so the cap is
     -- on accumulated unparsed bytes. Once exceeded, switch to passthrough.
     local cap = plugin_conf.mcp_max_stream_buffer_bytes
-    if cap and cap > 0 and #(state.buffer or "") + #(chunk or "") > cap then
+    if cap and cap > 0 and (state.buffer_bytes or 0) + #(chunk or "") > cap then
         kong.log.warn("[karna] MCP SSE buffer cap (" .. tostring(cap)
             .. " bytes) exceeded; switching this stream to passthrough.")
         state.bypassed = true
         -- Flush whatever was buffered so the client doesn't lose it.
-        if state.buffer and state.buffer ~= "" then
-            ngx.arg[1] = state.buffer .. (chunk or "")
-            state.buffer = ""
+        local pending = sse.pending(state)
+        if pending ~= "" then
+            ngx.arg[1] = pending .. (chunk or "")
         end
+        sse.clear(state)
         return
     end
 
