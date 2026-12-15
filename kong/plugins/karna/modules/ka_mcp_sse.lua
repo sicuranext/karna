@@ -35,8 +35,10 @@ local table_insert = table.insert
 -- lifetime of the request.
 function _M.new()
     return {
-        buffer       = "",     -- bytes received but not yet forming a complete event
-        buffer_bytes = 0,      -- soft running total used for the buffer cap check
+        buffer       = "",     -- pending bytes already joined into one string
+        parts        = {},     -- pending chunks not joined yet (after `buffer`)
+        tail         = "",     -- last 3 pending bytes, for a separator split across chunks
+        buffer_bytes = 0,      -- total pending bytes (buffer + parts), for the cap check
         bypassed     = false,  -- once cap exceeded, switch to passthrough mode
         terminated   = false,  -- set by a terminate_stream action; ignore further chunks
     }
@@ -92,6 +94,56 @@ end
 -- pathological producers.
 -- Returns: events (array), where each event is either parsed (with .data,
 -- .type, .id, .retry, .raw) or `{ oversize = true, raw = "..." }`.
+--
+-- Linear in the stream size. An event that never ends, sent in small
+-- chunks, must not cost a copy and a rescan of everything pending per chunk
+-- (O(n^2): an upstream trickling an 8 MB event in 100-byte chunks used to
+-- pin the worker for minutes). A chunk is only searched together with the
+-- last 3 pending bytes (a separator is at most 4 bytes, `\r\n\r\n`, so one
+-- that ends in this chunk starts there at the earliest), and pending chunks
+-- are kept in a list and joined once, when an event completes.
+local SEP = "\r?\n\r?\n"
+
+local function last3(s)
+    local n = #s
+    if n <= 3 then return s end
+    return string_sub(s, n - 2)
+end
+
+-- Queue a chunk. The list is kept as a stack whose entries shrink from the
+-- bottom up: a new piece at least as long as the one below it is merged into
+-- it, repeatedly. That leaves O(log n) entries (1-byte chunks would otherwise
+-- mean millions of tiny strings, each with its own header) for O(n log n)
+-- copying in all.
+local function push_part(parts, chunk)
+    local n = #parts + 1
+    parts[n] = chunk
+    while n > 1 and #parts[n] >= #parts[n - 1] do
+        parts[n - 1] = parts[n - 1] .. parts[n]
+        parts[n] = nil
+        n = n - 1
+    end
+end
+
+-- Join the pending bytes into `state.buffer` and empty the chunk list.
+-- Returns the joined string.
+function _M.pending(state)
+    local parts = state.parts
+    if parts and #parts > 0 then
+        state.buffer = (state.buffer or "") .. table_concat(parts)
+        state.parts = {}
+    end
+    return state.buffer or ""
+end
+
+-- Drop every pending byte (used when the stream switches to passthrough).
+function _M.clear(state)
+    state.buffer = ""
+    state.parts = {}
+    state.tail = ""
+    state.buffer_bytes = 0
+end
+
 function _M.feed(state, chunk, max_event_size)
     if state.bypassed or state.terminated then
         return {}
@@ -99,17 +151,30 @@ function _M.feed(state, chunk, max_event_size)
     if chunk == nil or chunk == "" then
         return {}
     end
+    if not state.parts then state.parts = {} end
 
-    state.buffer = state.buffer .. chunk
-    state.buffer_bytes = #state.buffer
+    local window = (state.tail or "") .. chunk
+    state.buffer_bytes = (state.buffer_bytes or 0) + #chunk
+
+    if not string_find(window, SEP, 1) then
+        -- No event ends in this chunk: queue it, no join, no rescan.
+        push_part(state.parts, chunk)
+        state.tail = last3(window)
+        return {}
+    end
+
+    -- At least one event completes: join once and cut events in order. The
+    -- bytes left after the last separator all come from this chunk.
+    state.parts[#state.parts + 1] = chunk
+    local buf = _M.pending(state)
 
     local events = {}
+    local pos = 1
     while true do
-        local sep_start, sep_end = string_find(state.buffer, "\r?\n\r?\n", 1)
+        local sep_start, sep_end = string_find(buf, SEP, pos)
         if not sep_start then break end
-        local raw = string_sub(state.buffer, 1, sep_start - 1)
-        state.buffer = string_sub(state.buffer, sep_end + 1)
-        state.buffer_bytes = #state.buffer
+        local raw = string_sub(buf, pos, sep_start - 1)
+        pos = sep_end + 1
 
         if max_event_size and max_event_size > 0 and #raw > max_event_size then
             table_insert(events, { oversize = true, raw = raw })
@@ -125,6 +190,9 @@ function _M.feed(state, chunk, max_event_size)
         end
     end
 
+    state.buffer = string_sub(buf, pos)
+    state.buffer_bytes = #state.buffer
+    state.tail = last3(state.buffer)
     return events
 end
 

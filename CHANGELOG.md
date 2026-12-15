@@ -7,6 +7,25 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Security
+
+- **`@ipMatch` no longer matches a value that contains a NUL byte.** The
+  address was handed to the C parser, which stops at the first NUL, so
+  `10.0.0.1%00x` in an argument was read as `10.0.0.1`. A rule that allows a
+  list of addresses with `!@ipMatch` on an argument or a body field could be
+  passed with an address from that list followed by `%00`. A value with a NUL
+  now matches nothing, so the negated form fires. Client addresses and
+  headers were not affected (nginx rejects a NUL in a header). Test:
+  `ka-unittest/ipmatch_nul.lua`.
+- **The MCP SSE reassembler is linear in the stream size.** Each response
+  chunk was appended to the pending bytes and the whole buffer was searched
+  again for the event separator, so an upstream MCP server that sent one
+  event without ever ending it, in small chunks, cost quadratic CPU up to
+  `mcp_max_stream_buffer_bytes` (1 MB in 64-byte chunks took about 40 s of
+  worker time). Pending chunks are now kept in a list and joined once per
+  event, and each chunk is searched together with only the last 3 pending
+  bytes. Test: `ka-unittest/mcp_sse_reassembly.lua`.
+
 ## [1.9.0] - 2026-11-23
 
 ### Added

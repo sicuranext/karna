@@ -94,6 +94,94 @@ state.terminated = true
 events = sse.feed(state, "event: x\ndata: 1\n\n")
 check("terminated: returns no events",   #events == 0)
 
+print("== separator split across chunks ==")
+-- Every way a separator can straddle two (or more) chunks.
+local split_cases = {
+    { "data: 1\n",     "\ndata: 2\n\n" },
+    { "data: 1\r\n",   "\r\ndata: 2\r\n\r\n" },
+    { "data: 1\r\n\r", "\ndata: 2\r\n\r\n" },
+    { "data: 1\r",     "\n\r\ndata: 2\r\n\r\n" },
+    { "data: 1\n\r",   "\ndata: 2\n\n" },
+    { "data: 1", "\r", "\n", "\r", "\n", "data: 2", "\n", "\n" },
+}
+for i, chunks in ipairs(split_cases) do
+    state = sse.new()
+    local got = {}
+    for _, c in ipairs(chunks) do
+        for _, e in ipairs(sse.feed(state, c)) do got[#got + 1] = e.data end
+    end
+    check("split case " .. i .. ": both events", #got == 2 and got[1] == "1" and got[2] == "2")
+    check("split case " .. i .. ": nothing pending", sse.pending(state) == "" and state.buffer_bytes == 0)
+end
+
+print("== same events as the reference algorithm, any chunking ==")
+-- The pre-fix algorithm (append + rescan from byte 1), used as the oracle.
+local function reference(stream)
+    local buf, out = stream, {}
+    while true do
+        local s, e = buf:find("\r?\n\r?\n", 1)
+        if not s then break end
+        out[#out + 1] = buf:sub(1, s - 1)
+        buf = buf:sub(e + 1)
+    end
+    return out, buf
+end
+math.randomseed(7)
+local alphabet = { "a", "b", ":", " ", "\n", "\r", "data: ", "event: x" }
+local mismatches = 0
+for _ = 1, 500 do
+    local t = {}
+    for _ = 1, math.random(0, 60) do t[#t + 1] = alphabet[math.random(#alphabet)] end
+    local stream = table.concat(t)
+    local want, want_rest = reference(stream)
+    state = sse.new()
+    local got, pos = {}, 1
+    while pos <= #stream do
+        local n = math.random(1, 7)
+        for _, e in ipairs(sse.feed(state, stream:sub(pos, pos + n - 1))) do got[#got + 1] = e.raw end
+        pos = pos + n
+    end
+    local same = #got == #want and sse.pending(state) == want_rest
+              and state.buffer_bytes == #want_rest
+    for k = 1, #want do if got[k] ~= want[k] then same = false end end
+    if not same then mismatches = mismatches + 1 end
+end
+check("500 random streams in random chunks: identical events and remainder", mismatches == 0)
+
+print("== an event that never ends costs linear time ==")
+-- 4 MB in 64-byte chunks with no separator. The old append + rescan did
+-- ~64k copies of a growing buffer (~130 GB of work); linear is well under
+-- a second.
+state = sse.new()
+local piece = string.rep("x", 64)
+local t0 = os.clock()
+for _ = 1, 65536 do sse.feed(state, piece) end
+local dt = os.clock() - t0
+check(("4 MB unterminated event in 64-byte chunks: %.2fs < 2s"):format(dt), dt < 2)
+check("pending bytes counted", state.buffer_bytes == 4 * 1024 * 1024)
+check(("pending chunks stay few: %d <= 32"):format(#state.parts), #state.parts <= 32)
+local evs = sse.feed(state, "\n\n")
+check("closing it yields one event of 4 MB", #evs == 1 and #evs[1].raw == 4 * 1024 * 1024)
+check("nothing pending after it", sse.pending(state) == "" and state.buffer_bytes == 0)
+
+-- 1-byte chunks: the list must not hold one string per byte.
+state = sse.new()
+t0 = os.clock()
+for _ = 1, 1024 * 1024 do sse.feed(state, "y") end
+dt = os.clock() - t0
+check(("1 MB in 1-byte chunks: %.2fs < 3s, %d pending chunks <= 32"):format(dt, #state.parts),
+      dt < 3 and #state.parts <= 32)
+evs = sse.feed(state, "\r\n\r\n")
+check("closing it yields the whole event", #evs == 1 and #evs[1].raw == 1024 * 1024)
+
+print("== clear ==")
+state = sse.new()
+sse.feed(state, "data: partial")
+sse.clear(state)
+check("clear drops pending bytes", sse.pending(state) == "" and state.buffer_bytes == 0)
+evs = sse.feed(state, "data: 3\n\n")
+check("feed works after clear", #evs == 1 and evs[1].data == "3")
+
 print("== serialize ==")
 local s = sse.serialize({ type = "alert", data = "boom" })
 check("serialize includes event field",  s:find("event: alert", 1, true) ~= nil)

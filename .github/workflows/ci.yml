@@ -123,6 +123,10 @@ jobs:
         run: lua ka-unittest/duplicate_key_collisions.lua
       - name: Multipart file_head (first bytes of every upload, out of ARGS, anchored file-content filters)
         run: lua ka-unittest/multipart_file_head.lua
+      - name: "@ipMatch never matches a value with a NUL byte (allow-list bypass)"
+        run: lua ka-unittest/ipmatch_nul.lua
+      - name: MCP SSE reassembly (split separators, linear time on an unterminated event)
+        run: lua ka-unittest/mcp_sse_reassembly.lua
       - name: Repeated request headers admitted by schema lists / overrides / allow_duplicate_header (header gate)
         run: lua ka-unittest/duplicate_header_allow.lua
       - name: Redis counter keeps its TTL (atomic INCR+EXPIRE, stuck-key repair)
