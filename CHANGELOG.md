@@ -7,6 +7,8 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-15
+
 ### Security
 
 - **`@ipMatch` no longer matches a value that contains a NUL byte.** The
@@ -2031,7 +2033,8 @@ Core Rule Set. It needs no other plugin to work.
   inspected by default (set it to `true` to bypass trusted internal ranges).
 - The PL1 OWASP CRS regression suite passes at 100%.
 
-[Unreleased]: https://github.com/sicuranext/karna/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/sicuranext/karna/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/sicuranext/karna/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/sicuranext/karna/compare/v1.8.2...v1.9.0
 [1.8.2]: https://github.com/sicuranext/karna/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/sicuranext/karna/compare/v1.8.0...v1.8.1
