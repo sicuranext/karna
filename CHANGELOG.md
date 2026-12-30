@@ -7,7 +7,7 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-Planned as 1.10.0.
+## [1.10.0] - 2026-12-30
 
 ### Added
 

@@ -1,13 +1,13 @@
 package = "kong-plugin-karna"
 
-version = "1.9.1-0"
+version = "1.10.0-0"
 
 local pluginName = package:match("^kong%-plugin%-(.+)$")
 
 supported_platforms = {"linux"}
 source = {
   url = "git+https://github.com/sicuranext/karna.git",
-  tag = "v1.9.1"
+  tag = "v1.10.0"
 }
 
 description = {
