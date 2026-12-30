@@ -1,6 +1,6 @@
 local plugin = {
   PRIORITY = 8300,
-  VERSION = "1.9.0",
+  VERSION = "1.9.1",
 }
 
 local ngx                 = ngx

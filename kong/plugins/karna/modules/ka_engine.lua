@@ -2296,7 +2296,16 @@ _M.__match_op_ipmatch = function(variable_name, value_to_match_on, condition_val
             kong.ctx.plugin.ka_value_cache[cache_key] = matcher
         end
     end
-    local ok, hit = pcall(matcher.match, matcher, tostring(value_to_match_on))
+    local ip = tostring(value_to_match_on)
+    -- An address never contains NUL. resty.ipmatcher hands the string to
+    -- inet_pton() through the FFI, which stops at the first NUL, so
+    -- `10.0.0.1\0x` (from `%00` in an argument) would be read as 10.0.0.1:
+    -- an allow-list (`!@ipMatch`) bypass. Such a value is not an address,
+    -- so it matches nothing (and the negated form fires).
+    if string_find(ip, "\0", 1, true) then
+        return false, nil
+    end
+    local ok, hit = pcall(matcher.match, matcher, ip)
     if ok and hit then
         return true, {
             ["matched_on"] = variable_name,
