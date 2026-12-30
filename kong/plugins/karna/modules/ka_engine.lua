@@ -532,6 +532,7 @@ end
 local cjson                             = require "cjson"
 local cjson_safe                        = require "cjson.safe"
 local ka_mcp                            = require "kong.plugins.karna.ka_mcp"
+local ka_time                           = require "kong.plugins.karna.ka_time"
 -- ka_tls resolves the tls.* / connection.id variables. Required under pcall
 -- so the engine stays loadable when the module is absent (unit tests that stub
 -- only what they exercise); the stub resolves nothing, i.e. fail-open.
@@ -2772,7 +2773,7 @@ end
 -- ========================================================================
 
 -- Resolve request-context macros in a string: %{remote_addr},
--- %{request.method|host|scheme|path} and %{connection.id}. Used for the
+-- %{request.method|host|scheme|path}, %{connection.id} and %{time.*}. Used for the
 -- condition.value needle (e.g. an IP looked up in a banned set), inside the
 -- Redis key resolver, and as the first pass of replace_variable_in_string.
 -- Everything here is read straight off the request / the plugin ctx, so it
@@ -2781,6 +2782,12 @@ end
 _M.__resolve_reqctx_only = function(self, s)
     if not s or s == "" then return s end
     if not string_find(s, "%{", 1, true) then return s end  -- plain find: the literal "%{"
+    -- time.* first: the values below may carry client bytes (the path), which
+    -- must not be scanned for these macros. An unknown time.* stays literal.
+    if string_find(s, "%{time.", 1, true) then
+        local ctx = kong.ctx.plugin
+        s = string_gsub(s, "%%{(time%.[%w_]+)}", function(name) return ka_time.value(ctx, name) end)
+    end
     s = string_gsub(s, "%%{remote_addr}",      function() return ngx.var.remote_addr or "" end)
     s = string_gsub(s, "%%{request%.method}",  function() return kong.request.get_method() or "" end)
     s = string_gsub(s, "%%{request%.host}",    function() return kong.request.get_host() or "" end)
@@ -2966,6 +2973,8 @@ _M.__key_macro_value = function(self, name)
         v = kong.request.get_path()
     elseif name == "connection.id" then
         v = kong.ctx.plugin and kong.ctx.plugin.connection_id
+    elseif string_sub(name, 1, 5) == "time." then
+        v = ka_time.value(kong.ctx.plugin, name)
     else
         local h = string_match(name, "^request_headers%.([%w%-_]+)$")
         if h then
@@ -3817,6 +3826,15 @@ _M.__match_rule_conditions_impl = function(self, rule, plugin_conf)
                     end
                 end
 
+                -- time.*: the instant pinned at the start of the request, in
+                -- the service's `time_zone` (ka_time). Strings.
+                if ka_time.VARIABLES[variable] then
+                    local time_v = ka_time.value(kong.ctx.plugin, variable)
+                    if time_v ~= nil then
+                        values = { [variable] = time_v }
+                    end
+                end
+
                 -- Redis inspection: the variable IS a Redis key/dataset
                 -- (`redis.<key>`, macros allowed in the key). The OPERATOR
                 -- picks the command: isSet→EXISTS, eq/rx/gt/...→GET, and the
@@ -4090,8 +4108,9 @@ _M.__match_rule_conditions_impl = function(self, rule, plugin_conf)
                     -- request-context macros (%{remote_addr}, %{request.*}) in the
                     -- needle — used by Redis membership rules (e.g. is the client IP
                     -- in a banned set). Resolved via __resolve_reqctx_only.
-                    ctx  = (string.find(cv, "%%{remote_addr}", 1, true) ~= nil)
-                           or (string.find(cv, "%%{request%.", 1, false) ~= nil),
+                    ctx  = (string.find(cv, "%{remote_addr}", 1, true) ~= nil)
+                           or (string.find(cv, "%%{request%.", 1, false) ~= nil)
+                           or (string.find(cv, "%{time.", 1, true) ~= nil),
                 }
                 condition._ka_macro_flags = mflags
             end
@@ -6743,6 +6762,9 @@ _M.resolve_variable = function(self, variable)
     local m = ngx_re_match(variable, "^%\\{([^}]+)\\}", "jo")
     if m then
         local var_name_raw = m[1]
+        -- time.* is not an inspection-table row: the request's pinned instant.
+        local time_v = ka_time.value(kong.ctx.plugin, var_name_raw)
+        if time_v then return time_v end
         -- escape all characters to be escaped for string match
         local var_name = var_name_raw:gsub("([%-%.%+%[%]%(%)%$%^%%%?%*])", "%%%1")
         local value_list = self:__get_value_from_inspection_table(var_name)
@@ -6905,6 +6927,7 @@ end
 -- Resolve the `%{var}` macros in a string. Two passes, in this order:
 --
 --   1. request context — `%{remote_addr}`, `%{request.method|host|scheme|path}`,
+--      `%{time.*}`,
 --      `%{request_headers.X}`, `%{request_cookies.X}`,
 --      `%{response_set_cookie.X}`, `%{request.query.value:X}`,
 --      `%{request.body.urlencode.value:X}` and `%{sha256:...}`, read straight off the

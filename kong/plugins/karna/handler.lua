@@ -1,6 +1,6 @@
 local plugin = {
   PRIORITY = 8300,
-  VERSION = "1.9.1",
+  VERSION = "1.10.0",
 }
 
 local ngx                 = ngx
@@ -20,6 +20,7 @@ local ka_header_names   = require "kong.plugins.karna.ka_header_names"
 local ka_tls            = require "kong.plugins.karna.ka_tls"
 local ka_redact         = require "kong.plugins.karna.ka_redact"
 local ka_arg_limits     = require "kong.plugins.karna.ka_arg_limits"
+local ka_time           = require "kong.plugins.karna.ka_time"
 local ka_version        = require "kong.plugins.karna.version"
 local lrucache          = require "resty.lrucache"
 local cjson             = require "cjson"
@@ -478,6 +479,8 @@ end
 --   %{request.path}    — raw path (no querystring)
 --   %{connection.id}   — pseudonymous connection id (ka_tls), for a
 --                        per-connection rather than per-IP counter
+--   %{time.<field>}    — the request's time in the service's time_zone
+--                        (ka_time), e.g. a counter per local day
 --   %{request_cookies.<name>}, %{request.query.value:<name>},
 --   %{request.body.urlencode.value:<name>} and %{sha256:<macro>} — through
 --                        the engine's per-client pass, so a rate_limit key
@@ -511,10 +514,13 @@ local resolve_request_macros = function(str)
   }
   local resolved = str:gsub("%%{([^}]+)}", function(name)
     local fn = resolvers[name]
+    local v
     if fn then
-      local v = fn()
-      if v then return v end
+      v = fn()
+    else
+      v = ka_time.value(kong.ctx.plugin, name)
     end
+    if v then return v end
     return "%{" .. name .. "}"  -- leave literal
   end)
   return engine:__resolve_client_key_macros(resolved)
@@ -1297,6 +1303,9 @@ function plugin:access(plugin_conf)
   -- switch them off. See the comment at its assignment below.
   init_request_scratch()
 
+  -- One clock read per request: every time.* variable and macro uses it.
+  ka_time.pin(kong.ctx.plugin, plugin_conf.time_zone, ngx.time())
+
   -- Request header NAMES in wire order and casing, for the audit log
   -- (`request.header_names` + `header_names_capture`, both formats). Captured
   -- here, before every early exit below and before any plugin (this one
@@ -1658,6 +1667,10 @@ function plugin:access(plugin_conf)
 end
 
 function plugin:header_filter(plugin_conf)
+  -- No-op when access ran; otherwise (a sibling plugin answered first) the
+  -- response-phase rules still need the time.
+  ka_time.pin(kong.ctx.plugin, plugin_conf.time_zone, ngx.time())
+
   if kong.ctx.shared.response_from_cache then
     -- A sibling plugin served this response from its cache and exited in
     -- access before Karna ran, so the request was never inspected and

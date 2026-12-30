@@ -227,6 +227,8 @@
         "tx:paranoia_level",
         "redis.ban:%{remote_addr}",
         "connection.id",
+        "time.minute_of_day",
+        "time.date",
         "tls.fingerprint",
         "mcp.method",
         "request.body.xml.order.item",
@@ -243,7 +245,7 @@
       ],
       "allOf": [
         {
-          "pattern": "^(count:request\\.(arg\\.(value|name)|header\\.value(:.+)?|cookie\\.(value|name)(:.+)?|body|body\\.multipart.*)$|request\\.(arg\\.(value|name)|query\\.(value|name)|raw_path|path|path_with_query|method|http_version|line|basename|raw_query|remote_addr|forwarded_addr|header\\.value|cookie\\.(value|name)|body|body\\.(length|processor)|body\\.multipart\\.(name|filename)|file)$|request\\.(arg\\.value|query\\.value|header\\.value|cookie\\.(value|name)):.+|request\\.body\\.(multipart|xml|json|urlencode)\\..+|(response\\.|tx:|group_rx:|mcp\\.|tls\\.|redis\\.).+|group:[0-9]+$|matched\\.value$|connection\\.id$)",
+          "pattern": "^(count:request\\.(arg\\.(value|name)|header\\.value(:.+)?|cookie\\.(value|name)(:.+)?|body|body\\.multipart.*)$|request\\.(arg\\.(value|name)|query\\.(value|name)|raw_path|path|path_with_query|method|http_version|line|basename|raw_query|remote_addr|forwarded_addr|header\\.value|cookie\\.(value|name)|body|body\\.(length|processor)|body\\.multipart\\.(name|filename)|file)$|request\\.(arg\\.value|query\\.value|header\\.value|cookie\\.(value|name)):.+|request\\.body\\.(multipart|xml|json|urlencode)\\..+|(response\\.|tx:|group_rx:|mcp\\.|tls\\.|redis\\.).+|group:[0-9]+$|matched\\.value$|connection\\.id$|time\\.(epoch|hour|minute|minute_of_day|weekday|day|month|date)$)",
           "$comment": "The condition variables the engine resolves. Keep in step with ka_compile.is_known_condition_variable."
         },
         {
@@ -440,7 +442,7 @@
         "key": {
           "type": "string",
           "default": "%{remote_addr}",
-          "description": "Counter key, macro-resolved. These resolve here: %{remote_addr}, %{request.method|host|scheme|path}, %{connection.id}, %{request_cookies.<name>}, %{request.query.value:<name>}, %{request.body.urlencode.value:<name>} and %{sha256:<macro>}. Anything else stays literal. When a cookie or argument macro has no value (missing or empty) the request is not counted at all, so those clients never share one bucket.",
+          "description": "Counter key, macro-resolved. These resolve here: %{remote_addr}, %{request.method|host|scheme|path}, %{connection.id}, %{time.<field>} (e.g. %{time.date} for a counter per local day), %{request_cookies.<name>}, %{request.query.value:<name>}, %{request.body.urlencode.value:<name>} and %{sha256:<macro>}. Anything else stays literal. When a cookie or argument macro has no value (missing or empty) the request is not counted at all, so those clients never share one bucket.",
           "examples": [
             "%{remote_addr}",
             "%{remote_addr}:%{request.path}",
@@ -738,7 +740,7 @@
     "macroString": {
       "type": "string",
       "minLength": 1,
-      "description": "A string with optional `%{...}` macros. Redis keys and members resolve the request-context macros (%{remote_addr}, %{request.method|host|scheme|path}, %{request_headers.<name>}, %{connection.id}) and the per-client key macros: %{request_cookies.<name>} (one request cookie, name case-insensitive, first duplicate wins), %{response_set_cookie.<name>} (one response Set-Cookie value, header_filter on), %{request.query.value:<name>} (one query-string argument), %{request.body.urlencode.value:<name>} (one urlencoded body argument) and %{sha256:<macro>} (lowercase hex SHA-256 of any of these). Argument names are case-insensitive, the first occurrence wins, and each macro reads only its own source. Raw cookie and argument values are cut to 256 bytes. A per-client macro with no value skips the write and makes the redis.<key> read match neither isSet nor its negation. Every other macro stays literal. A key written by one rule and read back by another MUST use only these, or the writer resolves it and the reader does not. See https://karna.sicuranext.com/docs/rules.html#a-client-macros",
+      "description": "A string with optional `%{...}` macros. Redis keys and members resolve the request-context macros (%{remote_addr}, %{request.method|host|scheme|path}, %{request_headers.<name>}, %{connection.id}, %{time.<field>}) and the per-client key macros: %{request_cookies.<name>} (one request cookie, name case-insensitive, first duplicate wins), %{response_set_cookie.<name>} (one response Set-Cookie value, header_filter on), %{request.query.value:<name>} (one query-string argument), %{request.body.urlencode.value:<name>} (one urlencoded body argument) and %{sha256:<macro>} (lowercase hex SHA-256 of any of these). Argument names are case-insensitive, the first occurrence wins, and each macro reads only its own source. Raw cookie and argument values are cut to 256 bytes. A per-client macro with no value skips the write and makes the redis.<key> read match neither isSet nor its negation. Every other macro stays literal. A key written by one rule and read back by another MUST use only these, or the writer resolves it and the reader does not. See https://karna.sicuranext.com/docs/rules.html#a-client-macros",
       "examples": [
         "ban:%{remote_addr}",
         "karna:fail:%{remote_addr}:%{request.path}",

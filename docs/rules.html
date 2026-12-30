@@ -270,11 +270,48 @@ npx ajv-cli validate --spec=draft2020 \
           <tr><td class="name"><code>redis.&lt;key&gt;</code></td><td>Inspect a Redis key (read-only). Everything after <code>redis.</code> is the key name, with macros allowed (<code>redis.ban:%{remote_addr}</code>). The operator picks the command — see <a class="link" href="#redis-inspect">Redis inspection</a>. Needs <code>redis_inspect_enabled</code>.</td></tr>
           <tr><td class="name"><code>mcp.*</code></td><td>MCP fields (<code>mcp.method</code>, <code>mcp.tool.name</code>, …) when <code>mcp_enabled</code>.</td></tr>
           <tr><td class="name"><code>connection.id</code></td><td>Pseudonymous connection identifier (<code>kc1_&lt;32 hex&gt;</code>): identical for every request on the same TCP connection (HTTP/1.1 keep-alive, HTTP/2 streams), different across connections, not reversible. Also a request-context macro (<code>%{connection.id}</code>) that resolves in every phase, e.g. as a <code>rate_limit</code> key for a per-connection rather than per-IP counter.</td></tr>
+          <tr><td class="name"><code>time.*</code></td><td>When the request arrived, in the service&rsquo;s <a class="link" href="configuration.html#custom-rules"><code>time_zone</code></a> (default UTC). See <a class="link" href="#time">Time of day and date</a>.</td></tr>
           <tr><td class="name"><code>tls.*</code></td><td>Negotiated TLS telemetry, read-only. <code>tls.enabled</code> (<code>true</code>/<code>false</code>) and <code>tls.capture_status</code> (<code>not_tls</code>/<code>complete</code>/<code>partial</code>/<code>error</code>) always resolve; on a TLS request also <code>tls.protocol</code>, <code>tls.cipher</code>, <code>tls.curve</code>, <code>tls.alpn</code>, <code>tls.sni</code>, <code>tls.session_reused</code>, <code>tls.early_data</code> (booleans as <code>true</code>/<code>false</code>), <code>tls.client_ciphers</code> and <code>tls.client_curves</code> (the lists the client offered, colon-separated, client order). Absent on plain HTTP, so <code>isSet</code> on them is false; an empty list resolves to <code>""</code>, which is distinct from absent. All usable as <code>%{tls.…}</code> macros. <code>tls.fingerprint</code> (64 hex) and <code>tls.fingerprint_version</code> carry the <a href="#tls-fingerprint">karna-tls-v1</a> client fingerprint, only when <code>tls.capture_status</code> is <code>complete</code>.</td></tr>
         </tbody>
       </table>
       <div class="tip"><span class="lbl">Targeting a named arg</span>To match a specific argument by name, prefer <code>request.arg.value:&lt;name&gt;</code> (covers query + urlencoded body). A repeated name is matched on every occurrence: the second <code>a</code> of <code>a=1&amp;a=2</code> is keyed <code>a:2</code> and the selector includes it.</div>
       <div class="tip"><span class="lbl">Unknown names</span>A condition variable outside this table resolves to nothing, and nothing at request time can tell that apart from a variable the request does not carry: a negated <code>isSet</code> on it matches every request, any other operator never matches. Karna logs a warning at rule load for every such name (<code>uses condition variable '&hellip;', which the engine does not resolve</code>), and <code>scripts/validate-rules.py</code> rejects it. Check both after writing a rule.</div>
+
+      <h3 id="time">Time of day and date</h3>
+      <p>The <code>time.*</code> variables say when the request arrived. Karna reads the clock once, when the request reaches it, so every rule, macro and log field of a request sees the same instant. The values follow the service&rsquo;s <code>time_zone</code>, daylight saving included; a rule in the global pack uses the zone of the service that received the request. <em>Requires Karna 1.10.0 or later.</em></p>
+      <table class="doc-table">
+        <thead><tr><th class="mono">Variable</th><th>Value</th></tr></thead>
+        <tbody>
+          <tr><td class="name"><code>time.epoch</code></td><td>Unix time in seconds. The only one that does not depend on <code>time_zone</code>.</td></tr>
+          <tr><td class="name"><code>time.hour</code></td><td><code>0</code>&ndash;<code>23</code></td></tr>
+          <tr><td class="name"><code>time.minute</code></td><td><code>0</code>&ndash;<code>59</code></td></tr>
+          <tr><td class="name"><code>time.minute_of_day</code></td><td><code>0</code>&ndash;<code>1439</code>, that is <code>hour * 60 + minute</code>. The one to use for a time window.</td></tr>
+          <tr><td class="name"><code>time.weekday</code></td><td><code>1</code> (Monday) to <code>7</code> (Sunday)</td></tr>
+          <tr><td class="name"><code>time.day</code> / <code>time.month</code></td><td><code>1</code>&ndash;<code>31</code> / <code>1</code>&ndash;<code>12</code></td></tr>
+          <tr><td class="name"><code>time.date</code></td><td><code>YYYY-MM-DD</code></td></tr>
+        </tbody>
+      </table>
+      <p>Numbers have no leading zero (<code>5</code>, not <code>05</code>). In <code>value</code>, a number and a string are the same: <code>"360"</code> or <code>360</code>. This rule sets <code>trusted_job</code> for the sibling plugins, for one scheduled job and only from 06:00 to 06:30 (06:30:59 included):</p>
+      <div class="code-card">
+        <div class="code-head"><span>only between 06:00 and 06:30</span><span class="lang">json</span></div>
+        <div class="code-body"><pre>{
+  <span class="prm">"id"</span>: <span class="str">"nightly-import-window"</span>,
+  <span class="prm">"phase"</span>: <span class="str">"access"</span>,
+  <span class="prm">"conditions"</span>: [
+    { <span class="prm">"op"</span>: <span class="str">"rx"</span>, <span class="prm">"value"</span>: <span class="str">"^/api/import$"</span>, <span class="prm">"variables"</span>: [<span class="str">"request.raw_path"</span>] },
+    { <span class="prm">"op"</span>: <span class="str">"rx"</span>, <span class="prm">"value"</span>: <span class="str">"^ExampleImporter/"</span>,
+      <span class="prm">"variables"</span>: [<span class="str">"request.header.value:user-agent"</span>] },
+    { <span class="prm">"op"</span>: <span class="str">"ge"</span>, <span class="prm">"value"</span>: <span class="str">"360"</span>, <span class="prm">"variables"</span>: [<span class="str">"time.minute_of_day"</span>] },
+    { <span class="prm">"op"</span>: <span class="str">"le"</span>, <span class="prm">"value"</span>: <span class="str">"390"</span>, <span class="prm">"variables"</span>: [<span class="str">"time.minute_of_day"</span>] }
+  ],
+  <span class="prm">"action"</span>: { <span class="prm">"set_variable"</span>: { <span class="prm">"name"</span>: <span class="str">"trusted_job"</span>, <span class="prm">"value"</span>: <span class="num">true</span>, <span class="prm">"type"</span>: <span class="str">"shared"</span> } },
+  <span class="prm">"log"</span>: <span class="num">false</span>,
+  <span class="prm">"message"</span>: <span class="str">"Import job, only between 06:00 and 06:30"</span>
+}</pre></div>
+      </div>
+      <p>A window that crosses midnight needs two rules, because the conditions of one rule are all required and no minute is both after 23:50 and before 00:10. For 23:50&ndash;00:10 write one rule with <code>time.minute_of_day</code> <code>ge 1430</code> and a second one, same action, with <code>le 10</code>.</p>
+      <p>On the night the clocks change, a window between 02:00 and 03:00 in a zone such as <code>Europe/Rome</code> happens twice in autumn and not at all in spring.</p>
+      <p>The same names work as macros in every phase: <code>%{time.date}</code> in a <code>rate_limit</code> key, a Redis key, <code>set_variable</code> or <code>set_log_fields</code>. A key such as <code>"import:%{time.date}"</code> counts per local day; give the counter a window of at least a day (<code>"window_seconds": 86400</code>), or it restarts during the day. An unknown <code>time.*</code> name in a condition is reported by a warning at rule load, and in a macro it stays literal.</p>
 
       <h3 id="macro-only-vars">Macro-only names</h3>
       <p>These are <strong>not</strong> condition variables. They live in the request&rsquo;s inspection table, which Karna builds in <code>header_filter</code>, so they resolve as <code>%{&hellip;}</code> macros in <code>set_variable</code> and <code>redis_incr_key</code> from <code>header_filter</code> onward, and in <code>set_log_fields</code> at log time. Used in a condition they resolve to nothing and the rule never fires.</p>
@@ -468,7 +505,7 @@ npx ajv-cli validate --spec=draft2020 \
 
       <h3 id="a-macros">Macros in actions</h3>
       <p>Action fields that accept <code>%{...}</code> templates do not all draw on the same pool of names, and one group depends on the phase the rule runs in.</p>
-      <p><strong>Request-context macros resolve in every phase</strong> &mdash; they are read straight off the request: <code>%{remote_addr}</code>, <code>%{request.method}</code>, <code>%{request.host}</code>, <code>%{request.scheme}</code>, <code>%{request.path}</code>, <code>%{request_headers.&lt;name&gt;}</code> and <code>%{connection.id}</code>.</p>
+      <p><strong>Request-context macros resolve in every phase</strong> &mdash; they are read straight off the request: <code>%{remote_addr}</code>, <code>%{request.method}</code>, <code>%{request.host}</code>, <code>%{request.scheme}</code>, <code>%{request.path}</code>, <code>%{request_headers.&lt;name&gt;}</code>, <code>%{connection.id}</code> and <a class="link" href="#time"><code>%{time.*}</code></a>.</p>
       <p id="a-client-macros"><strong>Per-client key macros</strong> pick one cookie out of the request or the response, or one request argument, and can hash any key macro. They are meant for Redis keys that mark a client (or an object the client works on) in one request and check it in a later one.</p>
       <table class="doc-table">
         <thead><tr><th class="mono">Macro</th><th>Value</th></tr></thead>
@@ -537,7 +574,7 @@ npx ajv-cli validate --spec=draft2020 \
           <tr><td class="name"><code>set_log_fields.value</code></td><td>only names the table also carries</td><td>yes &mdash; resolved at log time</td></tr>
         </tbody>
       </table>
-      <p><code>set_log_fields</code> is the one field resolved purely from the inspection table: it runs at log time, when the table is complete, and its value must be a single <code>%{&hellip;}</code> macro rather than a template with text around it. Most request-context names are inspection-table keys too, so they work there; <code>%{request_headers.&lt;name&gt;}</code> is not one and does not.</p>
+      <p><code>set_log_fields</code> is the one field resolved from the inspection table alone (plus <code>%{time.*}</code>): it runs at log time, when the table is complete, and its value must be a single <code>%{&hellip;}</code> macro rather than a template with text around it. Most request-context names are inspection-table keys too, so they work there; <code>%{request_headers.&lt;name&gt;}</code> is not one and does not.</p>
       <p>An unresolvable macro is left literal rather than raising an error, so a typo or an early-phase lookup shows up as a <code>%{&hellip;}</code> in the key instead of a failed request. Practical consequence: <strong>a Redis key written by one rule and read back by another should use only request-context macros</strong>, so both sides derive the same string in any phase.</p>
 
       <h3 id="a-logonly">log_only</h3>
