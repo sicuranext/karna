@@ -4108,7 +4108,7 @@ _M.__match_rule_conditions_impl = function(self, rule, plugin_conf)
                     -- request-context macros (%{remote_addr}, %{request.*}) in the
                     -- needle — used by Redis membership rules (e.g. is the client IP
                     -- in a banned set). Resolved via __resolve_reqctx_only.
-                    ctx  = (string.find(cv, "%%{remote_addr}", 1, true) ~= nil)
+                    ctx  = (string.find(cv, "%{remote_addr}", 1, true) ~= nil)
                            or (string.find(cv, "%%{request%.", 1, false) ~= nil)
                            or (string.find(cv, "%{time.", 1, true) ~= nil),
                 }
