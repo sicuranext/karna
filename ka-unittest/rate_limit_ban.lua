@@ -15,6 +15,8 @@ for _, name in ipairs({'ka_body_parser','ka_seclang','ka_mcp','ka_re2_gate',
     package.preload['kong.plugins.karna.' .. name] = function() return {} end
 end
 package.preload['kong.plugins.karna.ka_engine'] = function() return engine end
+package.preload["kong.plugins.karna.ka_tzdata"] = function() return dofile("./kong/plugins/karna/modules/ka_tzdata.lua") end
+package.preload["kong.plugins.karna.ka_time"] = function() return dofile("./kong/plugins/karna/modules/ka_time.lua") end
 package.preload['kong.plugins.karna.ka_utils'] = function() return utils end
 package.preload['kong.plugins.karna.ka_compile'] = function()
     -- No rule here is a control, so nothing is pre-body (see prebody_controls.lua).
@@ -39,7 +41,8 @@ package.preload['cjson'] = function()
     return {decode = function() return active_rule end, encode = function() return '{}' end}
 end
 
-ngx = {var = {remote_addr = '203.0.113.9'}, worker = {id = function() return 0 end}}
+local clock = 0
+ngx = {time = function() return clock end, var = {remote_addr = '203.0.113.9'}, worker = {id = function() return 0 end}}
 local service_id, path, response, cache_hit = 'service-a', '/login', nil, false
 kong = {
     ctx = {plugin = {}, shared = {}},
@@ -150,6 +153,19 @@ active_rule.action.rate_limit.log_all_matches = true
 assert(run() == nil and last_match.audit_loggable == true)
 active_rule.action.rate_limit.log_all_matches = nil
 print('integrated ban enforcement and service isolation: passed')
+
+-- A per-day limit: %{time.*} resolves in the service's zone, in the counter key
+-- and in the ban key, and an unknown field stays literal.
+service_id, conf.time_zone, clock = 'service-t', 'Europe/Rome', 1815517800  -- 22:30Z, 00:30 in Rome
+active_rule.action.rate_limit.key = 'day:%{time.date}'
+active_rule.action.rate_limit.ban.key = '%{time.hour}:%{time.nope}'
+assert(run() == nil)
+assert(last_counter_key == 'karna:rl:plugin-a:service-t:login:day:2027-07-14')
+assert(last_ban_key == 'karna:ban:plugin-a:service-t:login:0:%{time.nope}')
+conf.time_zone = nil
+assert(run() == nil)
+assert(last_counter_key == 'karna:rl:plugin-a:service-t:login:day:2027-07-13')
+print('time macros in rate_limit keys: passed')
 
 -- A cookie-keyed limit: with the cookie, the key carries its value; without
 -- it, nothing is counted and nothing is banned (no shared bucket).

@@ -129,6 +129,8 @@ jobs:
         run: lua ka-unittest/mcp_sse_reassembly.lua
       - name: Repeated request headers admitted by schema lists / overrides / allow_duplicate_header (header gate)
         run: lua ka-unittest/duplicate_header_allow.lua
+      - name: time.* variables and macros (time_zone, DST changes, windows, schema validation)
+        run: lua ka-unittest/time_variables.lua
       - name: Redis counter keeps its TTL (atomic INCR+EXPIRE, stuck-key repair)
         run: lua ka-unittest/redis_counter_ttl.lua
       - name: Rate-limit temporary ban (integrated enforcement, service scope)

@@ -158,6 +158,8 @@ package.preload["kong.plugins.karna.ka_redact"] = function()
 end
 package.preload["kong.plugins.karna.ka_arg_limits"] = function() return dofile("./kong/plugins/karna/modules/ka_arg_limits.lua") end
 package.preload["kong.plugins.karna.ka_dup_headers"] = function() return dofile("./kong/plugins/karna/modules/ka_dup_headers.lua") end
+package.preload["kong.plugins.karna.ka_tzdata"] = function() return dofile("./kong/plugins/karna/modules/ka_tzdata.lua") end
+package.preload["kong.plugins.karna.ka_time"] = function() return dofile("./kong/plugins/karna/modules/ka_time.lua") end
 package.preload["kong.plugins.karna.version"] = function()
     return { version = "0.0.0-test", commit = "deadbee", commit_short = "deadbee", built_at = "test" }
 end

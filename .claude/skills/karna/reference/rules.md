@@ -88,8 +88,30 @@ rule you write.
 - `count:<variable>` — how many values the variable resolves to, as a number (ModSec `&VAR`). Numeric ops: `count:request.arg.value` + `gt`, `count:request.header.value:x-api-key` + `eq 0` = "header missing". Counts only `request.arg.value|name`, `request.header.value[:<n>]`, `request.cookie.value|name[:<n>]`, `request.body`, `request.body.multipart*`; anything else is always 0 (e.g. `count:request.arg.value:<n>`).
 - `redis.<key>` — inspect a Redis key (read-only). Everything after `redis.` is the key name (macros allowed: `%{remote_addr}`, `%{request.method|host|scheme|path}`, `%{request_headers.X}`, `%{connection.id}`, plus the per-client key macros below). The **operator picks the command**: `isSet`→EXISTS (ban/existence check; `negated:true`→absent), `eq`/`rx`/`contains`/`beginsWith`→GET+compare, `gt`/`lt`/`ge`/`le`→GET+numeric, `redis_sismember`→SISMEMBER, `redis_hexists`→HEXISTS. Needs `redis_inspect_enabled`. (Legacy `redis.key:<macro>` GET form is dead — use `redis.<key>`.)
 - `mcp.*` (when mcp_enabled).
+- `time.*` — when the request arrived, in the service's `time_zone` (default `UTC`, DST included; a global-pack rule uses the receiving service's zone): `time.epoch` (Unix seconds, zone-independent), `time.hour` 0-23, `time.minute` 0-59, `time.minute_of_day` 0-1439 (hour*60+minute, the one for windows), `time.weekday` 1-7 (1 = Monday), `time.day`, `time.month`, `time.date` `YYYY-MM-DD`. No leading zeros. One clock read per request. `value` may be a string or a number. Unknown `time.*` = WARN at load, never matches. Needs Karna >= 1.10.0. See "Time windows" below.
 - `connection.id` — pseudonymous per-TCP-connection id (`kc1_<32 hex>`, HMAC of the nginx connection serial + per-worker nonce; same for all keep-alive requests and h2 streams of a connection). Also a macro `%{connection.id}` (e.g. rate_limit key).
 - `tls.*` — negotiated TLS, read-only: `tls.enabled` (`true`/`false`) and `tls.capture_status` (`not_tls`|`complete`|`partial`|`error`) always resolve; on TLS also `tls.protocol`, `tls.cipher`, `tls.curve`, `tls.alpn`, `tls.sni`, `tls.session_reused`, `tls.early_data` (booleans as strings), `tls.client_ciphers`, `tls.client_curves` (client-offered lists, colon-separated, client order, GREASE/unknowns as `0xNNNN`). Absent on plain HTTP (isSet false); empty list = `""` (present). Macros `%{tls.sni}` etc. `tls.fingerprint` (64 hex, `karna-tls-v1` = SHA-256 of the client-offered cipher list in client order, GREASE removed, SCSV kept; only when `tls.capture_status` = `complete`) and `tls.fingerprint_version`. It is NOT JA3/JA4; see the karna-tls-v1 section in docs/rules.html for the exact canonical form and five example rules.
+
+### Time windows
+06:00 to 06:30 local time (06:30:59 included), with `time_zone: "Europe/Rome"` on the service:
+```json
+{
+  "id": "nightly-import-window",
+  "phase": "access",
+  "conditions": [
+    { "op": "rx", "value": "^/api/import$", "variables": ["request.raw_path"] },
+    { "op": "rx", "value": "^ExampleImporter/",
+      "variables": ["request.header.value:user-agent"] },
+    { "op": "ge", "value": "360", "variables": ["time.minute_of_day"] },
+    { "op": "le", "value": "390", "variables": ["time.minute_of_day"] }
+  ],
+  "action": { "set_variable": { "name": "trusted_job", "value": true, "type": "shared" } },
+  "log": false,
+  "message": "Import job, only between 06:00 and 06:30"
+}
+```
+A window that crosses midnight needs **two rules** (all conditions of a rule are required): for 23:50-00:10, one with `ge 1430` and one with `le 10`, same action. On DST nights a 02:00-03:00 window happens twice in autumn and never in spring.
+Per-local-day counter: `rate_limit` with `"key": "import:%{time.date}"` and `"window_seconds": 86400` (a shorter window restarts the count during the day).
 
 ## Macro-only names (NOT usable in conditions)
 In the inspection table only, which `handler.lua` builds in `header_filter`.
@@ -136,7 +158,7 @@ A negated condition fires when the positive fails AND the value is present. Exce
 - `set_log_fields`: `[ { name, value } ]` — add fields to the audit log (value supports `%{var}`).
 - `log_only`: `true` — record this **non-terminal** match in the audit log as a real match (ModSec `pass,log`). Nothing blocked, nothing rewritten. Lands in `matches[]` (v2) / `messages[]` (v1) with id, message, tags and matched value, labelled `action: "log"`; works in `access` and `header_filter`. Being a real match it **satisfies `auditlog_only_on_match`** — without it a non-terminal rule writes nothing under that setting. Several can fire per request and all are kept (the loop doesn't stop). Opt-in on purpose: collecting every non-terminal match would flood the log with CRS `pass` helper rules, which can't be filtered by `log` (every CRS rule has `log = true`). `log_only` = collected, `log` = written, so `log: false` still suppresses it. `rule_action_overrides` do not reach a `log_only` rule.
 Macros, and **the phase they resolve in** (getting this wrong is silent, not an error):
-- **Request-context macros resolve in EVERY phase** — `%{remote_addr}`, `%{request.method|host|scheme|path}`, `%{request_headers.X}`, `%{connection.id}`. Read straight off the request. Every macro-accepting field takes these.
+- **Request-context macros resolve in EVERY phase** — `%{remote_addr}`, `%{request.method|host|scheme|path}`, `%{request_headers.X}`, `%{connection.id}`, `%{time.*}`. Read straight off the request. Every macro-accepting field takes these.
 - **Per-client key macros** (Redis keys/members/values, `redis.<key>`, `redis_incr_key`, `rate_limit.key` / `ban.key`): `%{request_cookies.<name>}` (one request cookie, works in access, name case-insensitive, first duplicate wins, raw value cut to 256 B), `%{response_set_cookie.<name>}` (one response Set-Cookie value, attributes dropped, last header wins, header_filter on, absent in access), `%{request.query.value:<name>}` (one query-string argument, query ONLY), `%{request.body.urlencode.value:<name>}` (one urlencoded body argument, body ONLY; a JSON/multipart/XML body, no body or `ctl:requestBodyAccess=Off` → absent) — argument names case-insensitive, first occurrence wins, decoded value cut to 256 B, no ARGS-style "either source" macro by design, `%{sha256:<macro>}` (lowercase hex SHA-256 of any key macro, whole value hashed; use it so session ids are not stored in clear). Absent value (missing/empty cookie or argument) → the write is SKIPPED, rate_limit counts nothing, and the `redis.<key>` read matches NEITHER `isSet` nor negated `isSet` (Redis not queried). `%{request_headers.X}` still resolves a missing header to "" (compat); `%{sha256:request_headers.X}` follows the absent rule.
 - **Any other rule variable** (`%{request.header.value:host}`, `%{response.status}`, …) comes from the inspection table, built in `header_filter`. Only `set_variable` / `redis_incr_key` (from `header_filter` on) and `set_log_fields` (at log time) can use them; in `access` they stay **literal**. `rate_limit.key`, `redis_set/sadd/del` keys and the `redis.<key>` variable never resolve them.
 - The `redis_sismember`/`redis_hexists` needle (condition.value) takes the request-context set minus `%{request_headers.X}`.

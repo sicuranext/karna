@@ -1,6 +1,7 @@
 local typedefs = require "kong.db.schema.typedefs"
 local ka_arg_limits = require "kong.plugins.karna.ka_arg_limits"
 local ka_dup_headers = require "kong.plugins.karna.ka_dup_headers"
+local ka_time = require "kong.plugins.karna.ka_time"
 
 local plugin_name = ({...})[1]:match("^kong%.plugins%.([^%.]+)")
 
@@ -281,6 +282,14 @@ local schema = {
           -- handler.lua:get_local_request_rules, so a response-phase pass
           -- iterates only the response-phase rules, not the whole set.
           { rules_request = { type = "array", elements = { type = "string" } } },
+
+          -- time_zone
+          -- IANA zone the time.* rule variables and %{time.*} macros are
+          -- computed in, daylight saving included (time.epoch is always UTC).
+          -- Checked against the table Karna ships (ka_tzdata.lua), so an
+          -- unknown name is refused when the config is saved.
+          { time_zone = { type = "string", default = "UTC",
+              custom_validator = ka_time.validate_zone } },
 
           -- Per-rule action and response overrides — Karna's escape
           -- hatch for the "I trust this WAF, but for rule X I want to
