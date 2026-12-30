@@ -154,6 +154,8 @@ for _, name in ipairs({ "ka_body_parser", "ka_mcp", "ka_global_rules", "ka_re2_g
                         "ka_header_names", "ka_redact", "ka_arg_limits" }) do
     package.preload["kong.plugins.karna." .. name] = function() return { get = function() end } end
 end
+package.preload["kong.plugins.karna.ka_tzdata"] = function() return dofile("./kong/plugins/karna/modules/ka_tzdata.lua") end
+package.preload["kong.plugins.karna.ka_time"] = function() return dofile("./kong/plugins/karna/modules/ka_time.lua") end
 package.preload["kong.plugins.karna.version"] = function()
     return { version = "0.0.0-test", commit = "deadbee", commit_short = "deadbee", built_at = "test" }
 end
@@ -162,6 +164,7 @@ package.preload["resty.ipmatcher"] = function() return { new = function() return
 local HEADERS, EXIT = {}, nil
 _G.ngx = {
     worker = { id = function() return 0 end },
+    time   = function() return 0 end,
     var    = { remote_addr = "203.0.113.5" },
     timer  = { at = function() return true end },
 }

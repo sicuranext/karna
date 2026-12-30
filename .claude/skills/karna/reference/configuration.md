@@ -57,6 +57,7 @@ To loosen a gate, raise its value / extend its allow-list. They cannot be turned
 
 ## Custom rules
 - `rules_request` (array) — per-service custom rules (JSON strings), all phases. Each rule runs in the phase named by its `phase` field (`access` or `header_filter`); response-phase rules use `"phase": "header_filter"`. See `rules.md`.
+- `time_zone` (str, `UTC`) — IANA zone (`Europe/Rome`, case-sensitive) for the `time.*` rule variables and macros, DST included. Unknown name = schema error on save. Zone rules ship with Karna (tzdata 2026f), independent of the host. Does not touch audit-log timestamps. Needs Karna >= 1.10.0.
 - `custom_secrules` (array, `[]`) — inline SecLang `SecRule` strings.
 
 ## Action / response overrides (change existing rules without editing the pack)

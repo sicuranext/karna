@@ -92,6 +92,7 @@ end
 -- function and `cjson.encode` rejects functions outright.
 local ka_re2 = require "kong.plugins.karna.ka_re2"
 local ka_dup_headers = require "kong.plugins.karna.ka_dup_headers"
+local ka_time = require "kong.plugins.karna.ka_time"
 
 local _RULE_INTERNAL_FIELDS = {
     _compiled        = true,
@@ -589,6 +590,7 @@ local _PREBODY_EXACT = {
     ["connection.id"]            = true,
     ["matched.value"]            = true,
 }
+for name in pairs(ka_time.VARIABLES) do _PREBODY_EXACT[name] = true end
 local _PREBODY_PREFIX = {
     "request.header.value:", "request.header.name:", "request.header_no_fp.value:",
     "request.header.referer.", "request.cookie.value:", "request.cookie.name:",
@@ -624,11 +626,25 @@ local function rule_is_prebody(rule)
     return true
 end
 
+-- `eq` compares strings and time.* values are strings, so a rule written with
+-- a JSON number (`{"op":"eq","value":1,"variables":["time.weekday"]}`) would
+-- never match. Store the number in its string form at load.
+local function normalize_time_value(condition)
+    if type(condition.value) ~= "number" or type(condition.variables) ~= "table" then return end
+    local any = false
+    for _, v in pairs(condition.variables) do
+        if not ka_time.VARIABLES[v] then return end
+        any = true
+    end
+    if any then condition.value = string.format("%.14g", condition.value) end
+end
+
 local function compile_rule_conditions(rule)
     if not rule.conditions then return end
     local needs_body = false
     for _, condition in ipairs(rule.conditions) do
         if type(condition) == "table" then
+            normalize_time_value(condition)
             if not needs_body and condition_requires_body(condition) then
                 needs_body = true
             end
@@ -779,6 +795,7 @@ local _KNOWN_VAR_PREFIX = {
     "request.body.urlencode.",
     "response.", "tx:", "group_rx:", "mcp.", "tls.", "redis.",
 }
+for name in pairs(ka_time.VARIABLES) do _KNOWN_VAR_EXACT[name] = true end
 -- `count:<var>` resolves the inner variable through its own, shorter probe
 -- list; anything else counts as 0 whatever the request carries.
 local _KNOWN_COUNT_EXACT = {

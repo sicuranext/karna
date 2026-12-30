@@ -45,6 +45,8 @@ build = {
     ["kong.plugins."..pluginName..".ka_redact"]       = "kong/plugins/"..pluginName.."/modules/ka_redact.lua",
     ["kong.plugins."..pluginName..".ka_arg_limits"]   = "kong/plugins/"..pluginName.."/modules/ka_arg_limits.lua",
     ["kong.plugins."..pluginName..".ka_dup_headers"]  = "kong/plugins/"..pluginName.."/modules/ka_dup_headers.lua",
+    ["kong.plugins."..pluginName..".ka_time"]         = "kong/plugins/"..pluginName.."/modules/ka_time.lua",
+    ["kong.plugins."..pluginName..".ka_tzdata"]       = "kong/plugins/"..pluginName.."/modules/ka_tzdata.lua",
 
     ["kong.plugins."..pluginName..".libinjection"]    = "kong/plugins/"..pluginName.."/modules/libinjection.lua",
     ["kong.plugins."..pluginName..".slaxml"]          = "kong/plugins/"..pluginName.."/modules/slaxml.lua",
